@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Iterable, TypeVar
+from typing import TypeVar
 
 
 class PytestPhase(str, Enum):
@@ -90,18 +90,15 @@ def _optional_non_empty_string(value: object, field_name: str) -> str | None:
     return _require_non_empty_string(value, field_name)
 
 
-def _normalise_fragments(value: Iterable[str], field_name: str) -> tuple[str, ...]:
-    if isinstance(value, str):
-        raise TypeError(f"{field_name} must be an iterable of strings")
-    try:
-        fragments = tuple(value)
-    except TypeError as exc:
-        raise TypeError(f"{field_name} must be an iterable of strings") from exc
+def _normalise_fragments(value: object, field_name: str) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(f"{field_name} must be a list or tuple of strings")
+    fragments = tuple(value)
 
     for fragment in fragments:
         if not isinstance(fragment, str):
             raise TypeError(f"{field_name} must contain only strings")
-        if fragment == "":
+        if not fragment.strip():
             raise ValueError(f"{field_name} must not contain empty fragments")
     if len(set(fragments)) != len(fragments):
         raise ValueError(f"{field_name} must not contain duplicate fragments")
@@ -140,12 +137,9 @@ class BaselineExpectation:
         overlap = set(required) & set(forbidden)
         if overlap:
             raise ValueError("a fragment cannot be both required and forbidden")
-        if self.outcome == ObservedOutcome.PASSED and (
-            exception_category is not None or assertion_signature is not None
-        ):
+        if self.outcome in (ObservedOutcome.PASSED, ObservedOutcome.SKIPPED):
             raise ValueError(
-                "a passed expectation cannot configure an exception category "
-                "or assertion signature"
+                "a baseline expectation must describe a failed or error outcome"
             )
 
         object.__setattr__(self, "exception_category", exception_category)
@@ -213,6 +207,10 @@ class BaselineEvaluation:
         issues = tuple(self.issues)
         if any(not isinstance(issue, MismatchIssue) for issue in issues):
             raise TypeError("issues must contain only MismatchIssue values")
+        if self.result == BaselineResult.BASELINE_MATCH and issues:
+            raise ValueError("BASELINE_MATCH cannot contain mismatch issues")
+        if self.result == BaselineResult.BASELINE_MISMATCH and not issues:
+            raise ValueError("BASELINE_MISMATCH must contain at least one issue")
         object.__setattr__(self, "issues", issues)
 
 

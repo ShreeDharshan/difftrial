@@ -100,13 +100,14 @@ def match_baseline(
                 )
             )
 
-    # A pass from the selected test is a distinct baseline result. The ID
-    # check prevents a passing observation for a different test being treated
-    # as the selected test's unexpected pass.
+    # A pass from the selected test is always a distinct baseline result. The
+    # expectation model prevents a passing baseline from being configured as
+    # a successful match, while this branch preserves that invariant at the
+    # matching boundary.
     if (
         observation.test_id == expectation.test_id
+        and observation.phase == expectation.phase
         and observation.outcome == ObservedOutcome.PASSED
-        and expectation.outcome != ObservedOutcome.PASSED
     ):
         result = BaselineResult.BASELINE_PASS
     elif issues:

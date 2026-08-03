@@ -3,10 +3,12 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from witness import (
+    BaselineEvaluation,
     BaselineExpectation,
     BaselineResult,
     CandidateResult,
     MismatchCode,
+    MismatchIssue,
     ObservedOutcome,
     OverallVerdict,
     PytestPhase,
@@ -39,7 +41,9 @@ def test_models_are_public_and_result_enums_are_complete() -> None:
         ("test_id", ""),
         ("test_id", "   "),
         ("required_output_fragments", ("",)),
+        ("required_output_fragments", ("   ",)),
         ("forbidden_output_fragments", ("",)),
+        ("forbidden_output_fragments", ("\t",)),
         ("required_output_fragments", ("same", "same")),
         ("forbidden_output_fragments", ("same", "same")),
     ],
@@ -59,10 +63,30 @@ def test_expectation_rejects_required_forbidden_overlap() -> None:
         )
 
 
-@pytest.mark.parametrize("field", ["exception_category", "assertion_signature"])
-def test_passed_expectation_rejects_failure_only_fields(field: str) -> None:
-    with pytest.raises(ValueError, match="passed expectation"):
-        make_expectation(outcome=ObservedOutcome.PASSED, **{field: "configured"})
+def test_expectation_rejects_unordered_fragment_inputs() -> None:
+    with pytest.raises(TypeError, match="list or tuple"):
+        make_expectation(required_output_fragments={"first", "second"})
+
+
+@pytest.mark.parametrize(
+    "outcome", [ObservedOutcome.PASSED, ObservedOutcome.SKIPPED]
+)
+def test_expectation_requires_a_red_outcome(outcome: ObservedOutcome) -> None:
+    with pytest.raises(ValueError, match="failed or error"):
+        make_expectation(outcome=outcome)
+
+
+def test_baseline_evaluation_rejects_inconsistent_issue_sets() -> None:
+    issue = MismatchIssue(
+        MismatchCode.OUTCOME_MISMATCH,
+        expected=ObservedOutcome.FAILED.value,
+        observed=ObservedOutcome.PASSED.value,
+    )
+
+    with pytest.raises(ValueError, match="cannot contain"):
+        BaselineEvaluation(BaselineResult.BASELINE_MATCH, (issue,))
+    with pytest.raises(ValueError, match="at least one"):
+        BaselineEvaluation(BaselineResult.BASELINE_MISMATCH)
 
 
 def test_models_are_frozen_and_fragment_inputs_are_copied() -> None:

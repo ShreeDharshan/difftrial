@@ -70,6 +70,19 @@ def test_unexpected_baseline_pass_is_distinct_from_mismatch() -> None:
     assert [issue.code for issue in result.issues] == [MismatchCode.OUTCOME_MISMATCH]
 
 
+def test_pass_in_a_different_phase_is_a_mismatch_not_a_test_pass() -> None:
+    result = match_baseline(
+        make_expectation(),
+        make_observation(phase=PytestPhase.SETUP, outcome=ObservedOutcome.PASSED),
+    )
+
+    assert result.result is BaselineResult.BASELINE_MISMATCH
+    assert [issue.code for issue in result.issues] == [
+        MismatchCode.PHASE_MISMATCH,
+        MismatchCode.OUTCOME_MISMATCH,
+    ]
+
+
 @pytest.mark.parametrize(
     ("observation_overrides", "expected_code"),
     [
