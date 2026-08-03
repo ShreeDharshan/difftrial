@@ -79,6 +79,22 @@ class RevisionSelection:
     merge_base_sha: str
     candidate_head_sha: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.repository_root, Path):
+            raise TypeError("repository_root must be a Path")
+        if not self.repository_root.is_absolute():
+            raise ValueError("repository_root must be absolute")
+        if not isinstance(self.requested_base_ref, str):
+            raise TypeError("requested_base_ref must be a string")
+        if not self.requested_base_ref.strip():
+            raise ValueError("requested_base_ref must not be empty")
+        for field_name in ("base_tip_sha", "merge_base_sha", "candidate_head_sha"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str):
+                raise TypeError(f"{field_name} must be a string")
+            if not _SHA_PATTERN.fullmatch(value):
+                raise ValueError(f"{field_name} must be a commit SHA")
+
 
 def _bounded_diagnostic(value: bytes | str) -> str:
     if isinstance(value, bytes):
@@ -104,12 +120,23 @@ def _bounded_diagnostic(value: bytes | str) -> str:
 
 
 def _git_environment() -> dict[str, str]:
-    environment = os.environ.copy()
+    # Inherited Git variables can redirect repository discovery, the worktree,
+    # the index, object storage, or configuration. Preserve the ordinary
+    # process environment while rebuilding the Git-specific portion from a
+    # small deterministic set.
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.upper().startswith("GIT_")
+    }
     environment.update(
         {
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_NO_LAZY_FETCH": "1",
+            "GIT_NO_REPLACE_OBJECTS": "1",
             "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_TERMINAL_PROMPT": "0",
             "LC_ALL": "C",
             "LANG": "C",
         }
@@ -383,22 +410,6 @@ def inspect_revisions(
             "Git top-level path is not a directory",
         )
 
-    status_result = _run_git_command(
-        ["status", "--porcelain=v1", "--untracked-files=all"],
-        cwd=repository_root,
-    )
-    if status_result.returncode != 0:
-        raise GitInspectionError(
-            GitErrorCode.COMMAND_FAILED,
-            _command_detail(status_result),
-            returncode=status_result.returncode,
-        )
-    if status_result.stdout:
-        raise GitInspectionError(
-            GitErrorCode.DIRTY_WORKTREE,
-            _bounded_diagnostic(status_result.stdout),
-        )
-
     candidate_result = _run_git_command(
         ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
         cwd=repository_root,
@@ -414,6 +425,22 @@ def inspect_revisions(
         GitErrorCode.MISSING_HEAD,
         "candidate HEAD SHA",
     )
+
+    status_result = _run_git_command(
+        ["status", "--porcelain=v1", "--untracked-files=all"],
+        cwd=repository_root,
+    )
+    if status_result.returncode != 0:
+        raise GitInspectionError(
+            GitErrorCode.COMMAND_FAILED,
+            _command_detail(status_result),
+            returncode=status_result.returncode,
+        )
+    if status_result.stdout:
+        raise GitInspectionError(
+            GitErrorCode.DIRTY_WORKTREE,
+            _bounded_diagnostic(status_result.stdout),
+        )
 
     base_result = _run_git_command(
         [

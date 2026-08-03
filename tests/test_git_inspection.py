@@ -131,13 +131,40 @@ def test_invalid_base_ref_is_reported(tmp_path: Path) -> None:
     assert error.value.code is GitErrorCode.BASE_REF_NOT_FOUND
 
 
-def test_unborn_repository_has_no_candidate_head(tmp_path: Path) -> None:
+def test_unborn_repository_has_no_candidate_head_even_when_dirty(
+    tmp_path: Path,
+) -> None:
     repo = init_repo(tmp_path)
+    (repo / "untracked.txt").write_text("untracked\n", encoding="utf-8")
 
     with pytest.raises(GitInspectionError) as error:
         inspect_revisions(repo, "HEAD")
 
     assert error.value.code is GitErrorCode.MISSING_HEAD
+
+
+def test_inherited_git_environment_cannot_redirect_inspection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inspected_root = tmp_path / "inspected-root"
+    inspected_root.mkdir()
+    inspected = init_repo(inspected_root)
+    inspected_sha = commit_file(
+        inspected, "inspected.txt", "inspected\n", "inspected"
+    )
+    other_root = tmp_path / "other-root"
+    other_root.mkdir()
+    other = init_repo(other_root)
+    commit_file(other, "other.txt", "other\n", "other")
+
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git" / "index"))
+
+    selection = inspect_revisions(inspected, "HEAD")
+
+    assert selection.repository_root == inspected.resolve()
+    assert selection.candidate_head_sha == inspected_sha
 
 
 def test_nonrepository_path_is_rejected(tmp_path: Path) -> None:
@@ -272,3 +299,20 @@ def test_revision_selection_is_immutable(tmp_path: Path) -> None:
 
     with pytest.raises(FrozenInstanceError):
         selection.candidate_head_sha = "changed"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    "field_name", ["base_tip_sha", "merge_base_sha", "candidate_head_sha"]
+)
+def test_revision_selection_rejects_invalid_commit_shas(field_name: str) -> None:
+    values: dict[str, object] = {
+        "repository_root": Path("/absolute/repository"),
+        "requested_base_ref": "main",
+        "base_tip_sha": "a" * 40,
+        "merge_base_sha": "b" * 40,
+        "candidate_head_sha": "c" * 40,
+    }
+    values[field_name] = "not-a-sha"
+
+    with pytest.raises(ValueError, match="commit SHA"):
+        RevisionSelection(**values)
