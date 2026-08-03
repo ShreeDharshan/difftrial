@@ -15,6 +15,11 @@ class RegressionInconclusiveReason(str, Enum):
     ADDED_TEST_NONPASSING = "added_test_nonpassing"
 
 
+_INCONCLUSIVE_REASON_ORDER = {
+    reason: index for index, reason in enumerate(RegressionInconclusiveReason)
+}
+
+
 def _require_enum(value: object, expected_type: type[Enum], field_name: str) -> None:
     if not isinstance(value, expected_type):
         raise TypeError(f"{field_name} must be a {expected_type.__name__}")
@@ -114,6 +119,7 @@ class RegressionComparison:
             )
         transition_ids = tuple(transition.test_id for transition in transitions)
         _unique_ids(transition_ids, "shared_transitions")
+        transitions = tuple(sorted(transitions, key=lambda item: item.test_id))
 
         added = tuple(
             _require_test_id(test_id, "added_test_ids")
@@ -125,6 +131,8 @@ class RegressionComparison:
         )
         _unique_ids(added, "added_test_ids")
         _unique_ids(removed, "removed_test_ids")
+        added = tuple(sorted(added))
+        removed = tuple(sorted(removed))
 
         reasons = _ordered_values(
             self.inconclusive_reasons, "inconclusive_reasons"
@@ -139,13 +147,66 @@ class RegressionComparison:
         reasons = tuple(reasons)
         if len(set(reasons)) != len(reasons):
             raise ValueError("inconclusive_reasons must not contain duplicates")
+        reasons = tuple(
+            sorted(reasons, key=_INCONCLUSIVE_REASON_ORDER.__getitem__)
+        )
+
+        transition_id_set = {transition.test_id for transition in transitions}
+        added_id_set = set(added)
+        removed_id_set = set(removed)
+        if (
+            transition_id_set & added_id_set
+            or transition_id_set & removed_id_set
+            or added_id_set & removed_id_set
+        ):
+            raise ValueError(
+                "shared, added, and removed test IDs must be disjoint"
+            )
+
+        reason_set = set(reasons)
+        no_shared_reason = RegressionInconclusiveReason.NO_SHARED_TESTS in reason_set
+        removed_reason = RegressionInconclusiveReason.BASE_TEST_REMOVED in reason_set
+        added_nonpassing_reason = (
+            RegressionInconclusiveReason.ADDED_TEST_NONPASSING in reason_set
+        )
+        if no_shared_reason == bool(transitions):
+            raise ValueError(
+                "NO_SHARED_TESTS must be present exactly when no tests are shared"
+            )
+        if removed_reason != bool(removed):
+            raise ValueError(
+                "BASE_TEST_REMOVED must agree with the removed test IDs"
+            )
+        if added_nonpassing_reason and not added:
+            raise ValueError(
+                "ADDED_TEST_NONPASSING requires at least one added test ID"
+            )
+
+        introduced = any(
+            transition.base_outcome == ObservedOutcome.PASSED
+            and transition.candidate_outcome != ObservedOutcome.PASSED
+            for transition in transitions
+        )
 
         if self.result == RegressionResult.REGRESSION_INCONCLUSIVE and not reasons:
             raise ValueError(
                 "REGRESSION_INCONCLUSIVE must contain at least one reason"
             )
-        if self.result == RegressionResult.REGRESSION_PASS and reasons:
-            raise ValueError("REGRESSION_PASS cannot contain inconclusive reasons")
+        if self.result == RegressionResult.REGRESSION_INCONCLUSIVE and introduced:
+            raise ValueError(
+                "an introduced regression must use REGRESSION_INTRODUCED"
+            )
+        if self.result == RegressionResult.REGRESSION_PASS and (
+            reasons or not transitions or removed or introduced
+        ):
+            raise ValueError(
+                "REGRESSION_PASS requires a conclusive comparison without "
+                "introduced regressions"
+            )
+        if self.result == RegressionResult.REGRESSION_INTRODUCED and not introduced:
+            raise ValueError(
+                "REGRESSION_INTRODUCED requires a pass-to-nonpassing transition"
+            )
 
         object.__setattr__(self, "shared_transitions", transitions)
         object.__setattr__(self, "added_test_ids", added)

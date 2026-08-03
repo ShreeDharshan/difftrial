@@ -251,3 +251,121 @@ def test_models_are_immutable_and_copy_ordered_inputs() -> None:
     )
     with pytest.raises(FrozenInstanceError):
         comparison.result = RegressionResult.REGRESSION_INTRODUCED  # type: ignore[misc]
+
+
+def test_comparison_normalises_all_output_ordering() -> None:
+    comparison = RegressionComparison(
+        RegressionResult.REGRESSION_INCONCLUSIVE,
+        [
+            SharedTestTransition(
+                "test/z", ObservedOutcome.FAILED, ObservedOutcome.FAILED
+            ),
+            SharedTestTransition(
+                "test/a", ObservedOutcome.FAILED, ObservedOutcome.PASSED
+            ),
+        ],
+        ["test/new-z", "test/new-a"],
+        ["test/old-z", "test/old-a"],
+        [
+            RegressionInconclusiveReason.ADDED_TEST_NONPASSING,
+            RegressionInconclusiveReason.BASE_TEST_REMOVED,
+        ],
+    )
+
+    assert [item.test_id for item in comparison.shared_transitions] == [
+        "test/a",
+        "test/z",
+    ]
+    assert comparison.added_test_ids == ("test/new-a", "test/new-z")
+    assert comparison.removed_test_ids == ("test/old-a", "test/old-z")
+    assert comparison.inconclusive_reasons == (
+        RegressionInconclusiveReason.BASE_TEST_REMOVED,
+        RegressionInconclusiveReason.ADDED_TEST_NONPASSING,
+    )
+
+
+@pytest.mark.parametrize(
+    ("result", "transitions", "added", "removed", "reasons"),
+    [
+        (RegressionResult.REGRESSION_PASS, [], [], [], []),
+        (
+            RegressionResult.REGRESSION_PASS,
+            [
+                SharedTestTransition(
+                    "test/shared",
+                    ObservedOutcome.PASSED,
+                    ObservedOutcome.FAILED,
+                )
+            ],
+            [],
+            [],
+            [],
+        ),
+        (
+            RegressionResult.REGRESSION_INTRODUCED,
+            [
+                SharedTestTransition(
+                    "test/shared",
+                    ObservedOutcome.PASSED,
+                    ObservedOutcome.PASSED,
+                )
+            ],
+            [],
+            [],
+            [],
+        ),
+        (
+            RegressionResult.REGRESSION_INCONCLUSIVE,
+            [
+                SharedTestTransition(
+                    "test/shared",
+                    ObservedOutcome.PASSED,
+                    ObservedOutcome.FAILED,
+                )
+            ],
+            [],
+            [],
+            [RegressionInconclusiveReason.INCOMPLETE_RUN],
+        ),
+    ],
+)
+def test_comparison_rejects_results_that_contradict_transitions(
+    result: RegressionResult,
+    transitions: list[SharedTestTransition],
+    added: list[str],
+    removed: list[str],
+    reasons: list[RegressionInconclusiveReason],
+) -> None:
+    with pytest.raises(ValueError):
+        RegressionComparison(result, transitions, added, removed, reasons)
+
+
+def test_comparison_rejects_inconsistent_membership_and_reasons() -> None:
+    shared = SharedTestTransition(
+        "test/shared", ObservedOutcome.PASSED, ObservedOutcome.PASSED
+    )
+
+    with pytest.raises(ValueError, match="disjoint"):
+        RegressionComparison(
+            RegressionResult.REGRESSION_INCONCLUSIVE,
+            [shared],
+            ["test/shared"],
+            [],
+            [RegressionInconclusiveReason.ADDED_TEST_NONPASSING],
+        )
+    with pytest.raises(ValueError, match="BASE_TEST_REMOVED"):
+        RegressionComparison(
+            RegressionResult.REGRESSION_INCONCLUSIVE,
+            [shared],
+            [],
+            ["test/removed"],
+            [RegressionInconclusiveReason.INCOMPLETE_RUN],
+        )
+    with pytest.raises(ValueError, match="ADDED_TEST_NONPASSING"):
+        RegressionComparison(
+            RegressionResult.REGRESSION_INCONCLUSIVE,
+            [shared],
+            [],
+            [],
+            [RegressionInconclusiveReason.ADDED_TEST_NONPASSING],
+        )
