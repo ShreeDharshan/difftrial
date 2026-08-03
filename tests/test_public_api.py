@@ -14,7 +14,13 @@ def test_public_package_imports() -> None:
         "OverallVerdict",
         "PytestPhase",
         "RegressionResult",
+        "RegressionComparison",
+        "RegressionInconclusiveReason",
+        "RegressionRun",
+        "RegressionTestOutcome",
+        "SharedTestTransition",
         "StructuredObservation",
+        "compare_regression",
         "match_baseline",
     }
 

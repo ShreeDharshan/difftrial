@@ -15,8 +15,8 @@ Version 0.1 is trusted-local-only. It does not claim to sandbox executed code.
 
 ## Current scope
 
-This initial slice contains immutable domain models and deterministic matching of
-already-structured baseline observations. Git operations, execution, pytest
+This slice contains immutable models and deterministic matching and comparison for
+structured baseline and regression observations. Git operations, execution, pytest
 collection, reporting, and candidate/regression orchestration are not implemented.
 
 ## Development

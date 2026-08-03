@@ -15,6 +15,14 @@ from .models import (
     RegressionResult,
     StructuredObservation,
 )
+from .regression import (
+    RegressionComparison,
+    RegressionInconclusiveReason,
+    RegressionRun,
+    RegressionTestOutcome,
+    SharedTestTransition,
+    compare_regression,
+)
 
 __all__ = [
     "BaselineEvaluation",
@@ -28,6 +36,12 @@ __all__ = [
     "OverallVerdict",
     "PytestPhase",
     "RegressionResult",
+    "RegressionComparison",
+    "RegressionInconclusiveReason",
+    "RegressionRun",
+    "RegressionTestOutcome",
+    "SharedTestTransition",
     "StructuredObservation",
+    "compare_regression",
     "match_baseline",
 ]
