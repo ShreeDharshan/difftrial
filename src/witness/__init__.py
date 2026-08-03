@@ -1,6 +1,12 @@
 """Provisional domain models for bounded regression-transition evidence."""
 
 from .matching import match_baseline
+from .git_inspection import (
+    GitErrorCode,
+    GitInspectionError,
+    RevisionSelection,
+    inspect_revisions,
+)
 from .models import (
     BaselineEvaluation,
     BaselineExpectation,
@@ -30,6 +36,8 @@ __all__ = [
     "BaselineMatchResult",
     "BaselineResult",
     "CandidateResult",
+    "GitErrorCode",
+    "GitInspectionError",
     "MismatchCode",
     "MismatchIssue",
     "ObservedOutcome",
@@ -42,6 +50,8 @@ __all__ = [
     "RegressionTestOutcome",
     "SharedTestTransition",
     "StructuredObservation",
+    "RevisionSelection",
     "compare_regression",
+    "inspect_revisions",
     "match_baseline",
 ]

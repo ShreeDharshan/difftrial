@@ -8,6 +8,8 @@ def test_public_package_imports() -> None:
         "BaselineMatchResult",
         "BaselineResult",
         "CandidateResult",
+        "GitErrorCode",
+        "GitInspectionError",
         "MismatchCode",
         "MismatchIssue",
         "ObservedOutcome",
@@ -20,7 +22,9 @@ def test_public_package_imports() -> None:
         "RegressionTestOutcome",
         "SharedTestTransition",
         "StructuredObservation",
+        "RevisionSelection",
         "compare_regression",
+        "inspect_revisions",
         "match_baseline",
     }
 
