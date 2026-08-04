@@ -29,6 +29,12 @@ from .regression import (
     SharedTestTransition,
     compare_regression,
 )
+from .worktrees import (
+    PreparedWorktrees,
+    WorktreeError,
+    WorktreeErrorCode,
+    prepare_worktrees,
+)
 
 __all__ = [
     "BaselineEvaluation",
@@ -54,4 +60,8 @@ __all__ = [
     "compare_regression",
     "inspect_revisions",
     "match_baseline",
+    "PreparedWorktrees",
+    "WorktreeError",
+    "WorktreeErrorCode",
+    "prepare_worktrees",
 ]

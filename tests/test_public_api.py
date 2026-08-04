@@ -23,9 +23,13 @@ def test_public_package_imports() -> None:
         "SharedTestTransition",
         "StructuredObservation",
         "RevisionSelection",
+        "PreparedWorktrees",
+        "WorktreeError",
+        "WorktreeErrorCode",
         "compare_regression",
         "inspect_revisions",
         "match_baseline",
+        "prepare_worktrees",
     }
 
     assert expected_names <= set(witness.__all__)
