@@ -15,6 +15,9 @@ dependencies = []
 [project.optional-dependencies]
 test = ["pytest>=7.4"]
 
+[project.scripts]
+witness = "witness.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

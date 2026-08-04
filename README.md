@@ -16,10 +16,24 @@ Version 0.1 is trusted-local-only. It does not claim to sandbox executed code.
 ## Current scope
 
 This slice contains immutable models, deterministic comparison, read-only Git
-revision inspection, temporary detached worktrees, one-file evidence overlays, and
-structured trusted-local pytest execution. It now also evaluates and orchestrates
-the bounded transition fail-closed and renders deterministic Markdown/experimental
-JSON reports; CLI commands are not implemented.
+revision inspection, temporary detached worktrees, one-file evidence overlays,
+structured trusted-local pytest execution, fail-closed evaluation/orchestration,
+deterministic reports, and the `verify` CLI command.
+
+## CLI
+
+From a clean local repository:
+
+```shell
+witness verify --base base --evidence tests/test_selected.py \
+  --test-id tests/test_selected.py::test_value \
+  --regression tests/test_regression.py
+```
+
+Exit code 0 means the bounded transition was verified, 1 means it completed but
+was not verified, and 3 means an expected operational failure occurred. Usage and
+input errors use exit code 2. The name and JSON report schema remain provisional
+and experimental.
 
 ## Development
 
