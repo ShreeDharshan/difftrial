@@ -63,6 +63,11 @@ from .orchestration import (
     VerificationRun,
     run_verification,
 )
+from .reporting import (
+    EXPERIMENTAL_REPORT_SCHEMA_VERSION,
+    render_json_report,
+    render_markdown_report,
+)
 
 __all__ = [
     "BaselineEvaluation",
@@ -115,4 +120,7 @@ __all__ = [
     "VerificationExecutionStage",
     "VerificationRun",
     "run_verification",
+    "EXPERIMENTAL_REPORT_SCHEMA_VERSION",
+    "render_json_report",
+    "render_markdown_report",
 ]

@@ -53,6 +53,9 @@ def test_public_package_imports() -> None:
         "VerificationExecutionStage",
         "VerificationRun",
         "run_verification",
+        "EXPERIMENTAL_REPORT_SCHEMA_VERSION",
+        "render_json_report",
+        "render_markdown_report",
     }
 
     assert expected_names <= set(witness.__all__)
