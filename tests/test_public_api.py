@@ -34,6 +34,7 @@ def test_public_package_imports() -> None:
         "inspect_revisions",
         "match_baseline",
         "prepare_worktrees",
+        "verify_prepared_worktrees",
         "apply_evidence_overlay",
         "verify_evidence_overlay",
         "DEFAULT_PYTEST_OUTPUT_LIMIT_BYTES",
@@ -48,6 +49,10 @@ def test_public_package_imports() -> None:
         "select_observation",
         "TransitionEvaluation",
         "evaluate_transition",
+        "VerificationExecutionError",
+        "VerificationExecutionStage",
+        "VerificationRun",
+        "run_verification",
     }
 
     assert expected_names <= set(witness.__all__)

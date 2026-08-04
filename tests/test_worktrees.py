@@ -13,6 +13,7 @@ from witness import (
     WorktreeErrorCode,
     inspect_revisions,
     prepare_worktrees,
+    verify_prepared_worktrees,
 )
 from witness.git_inspection import (
     DEFAULT_GIT_TIMEOUT_SECONDS,
@@ -135,6 +136,92 @@ def test_prepares_distinct_detached_worktrees_and_preserves_source(tmp_path: Pat
     assert git(repo, "rev-parse", "HEAD") == before_head
     assert git(repo, "status", "--porcelain=v1", "--untracked-files=all") == before_status
     assert_no_prepared_worktrees(repo)
+
+
+def test_revalidates_prepared_worktrees_without_mutation(tmp_path: Path) -> None:
+    repo, _root_sha, _base_tip_sha, _candidate_sha = divergent_repo(tmp_path)
+    selection = selection_for(repo)
+
+    with prepare_worktrees(selection) as worktrees:
+        verify_prepared_worktrees(worktrees)
+        assert git(repo, "status", "--porcelain=v1", "--untracked-files=all") == ""
+
+
+def test_revalidation_rejects_repointed_or_attached_worktrees(
+    tmp_path: Path,
+) -> None:
+    repo, _root_sha, _base_tip_sha, candidate_sha = divergent_repo(tmp_path)
+    selection = selection_for(repo)
+
+    with prepare_worktrees(selection) as worktrees:
+        (worktrees.base_path / "file.txt").write_text("not relevant\n", encoding="utf-8")
+        git(worktrees.base_path, "reset", "--hard", candidate_sha)
+        with pytest.raises(WorktreeError) as error:
+            verify_prepared_worktrees(worktrees)
+        assert error.value.code is WorktreeErrorCode.VALIDATION_FAILED
+
+    with prepare_worktrees(selection) as worktrees:
+        git(worktrees.base_path, "symbolic-ref", "HEAD", "refs/heads/base")
+        with pytest.raises(WorktreeError) as error:
+            verify_prepared_worktrees(worktrees)
+        assert error.value.code is WorktreeErrorCode.VALIDATION_FAILED
+
+
+def test_revalidation_rejects_noncanonical_and_swapped_paths(
+    tmp_path: Path,
+) -> None:
+    repo, _root_sha, _base_tip_sha, _candidate_sha = divergent_repo(tmp_path)
+    selection = selection_for(repo)
+
+    with prepare_worktrees(selection) as worktrees:
+        noncanonical = PreparedWorktrees(
+            base_path=worktrees.base_path.parent
+            / "base"
+            / ".."
+            / "base",
+            candidate_path=worktrees.candidate_path,
+            base_sha=worktrees.base_sha,
+            candidate_sha=worktrees.candidate_sha,
+        )
+        with pytest.raises(WorktreeError) as error:
+            verify_prepared_worktrees(noncanonical)
+        assert error.value.code is WorktreeErrorCode.VALIDATION_FAILED
+
+        swapped = PreparedWorktrees(
+            base_path=worktrees.candidate_path,
+            candidate_path=worktrees.base_path,
+            base_sha=worktrees.base_sha,
+            candidate_sha=worktrees.candidate_sha,
+        )
+        with pytest.raises(WorktreeError) as error:
+            verify_prepared_worktrees(swapped)
+        assert error.value.code is WorktreeErrorCode.VALIDATION_FAILED
+
+
+def test_revalidation_rejects_moved_or_missing_worktree_path(
+    tmp_path: Path,
+) -> None:
+    repo, _root_sha, _base_tip_sha, _candidate_sha = divergent_repo(tmp_path)
+    selection = selection_for(repo)
+
+    with prepare_worktrees(selection) as worktrees:
+        original = worktrees.base_path
+        moved = original.parent / "moved-base"
+        original.rename(moved)
+        try:
+            with pytest.raises(WorktreeError) as error:
+                verify_prepared_worktrees(worktrees)
+            assert error.value.code is WorktreeErrorCode.VALIDATION_FAILED
+        finally:
+            moved.rename(original)
+
+        original.rename(moved)
+        try:
+            with pytest.raises(WorktreeError) as error:
+                verify_prepared_worktrees(worktrees)
+            assert error.value.code is WorktreeErrorCode.VALIDATION_FAILED
+        finally:
+            moved.rename(original)
 
 
 def test_identical_revision_shas_use_two_worktrees(tmp_path: Path) -> None:

@@ -17,8 +17,8 @@ Version 0.1 is trusted-local-only. It does not claim to sandbox executed code.
 
 This slice contains immutable models, deterministic comparison, read-only Git
 revision inspection, temporary detached worktrees, one-file evidence overlays, and
-structured trusted-local pytest execution. It now also evaluates the bounded
-transition fail-closed; reporting and orchestration are not implemented.
+structured trusted-local pytest execution. It now also evaluates and orchestrates
+the bounded transition fail-closed; reporting and CLI commands are not implemented.
 
 ## Development
 

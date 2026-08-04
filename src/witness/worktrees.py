@@ -8,6 +8,7 @@ from enum import Enum
 import os
 from pathlib import Path
 import shutil
+import stat
 import tempfile
 from typing import Iterator, Sequence
 
@@ -257,6 +258,85 @@ def _confirm_selection_current(selection: RevisionSelection) -> Path:
             f"({merge_base_sha} != {selection.merge_base_sha})"
         )
     return root
+
+
+def _validate_prepared_worktree_path(path: Path, *, label: str) -> Path:
+    try:
+        path_stat = os.lstat(path)
+        resolved = path.resolve(strict=True)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise WorktreeError(
+            WorktreeErrorCode.VALIDATION_FAILED,
+            f"{label} worktree is unavailable: {exc}",
+        ) from exc
+    if (
+        not path.is_absolute()
+        or stat.S_ISLNK(path_stat.st_mode)
+        or not stat.S_ISDIR(path_stat.st_mode)
+        or resolved != path
+    ):
+        raise WorktreeError(
+            WorktreeErrorCode.VALIDATION_FAILED,
+            f"{label} worktree must be a canonical directory",
+        )
+    return path
+
+
+def verify_prepared_worktrees(worktrees: PreparedWorktrees) -> None:
+    """Revalidate paths, detached state, and exact revisions without mutation."""
+
+    if not isinstance(worktrees, PreparedWorktrees):
+        raise TypeError("worktrees must be a PreparedWorktrees value")
+    base_path = _validate_prepared_worktree_path(worktrees.base_path, label="base")
+    candidate_path = _validate_prepared_worktree_path(
+        worktrees.candidate_path,
+        label="candidate",
+    )
+    if base_path == candidate_path:
+        raise WorktreeError(
+            WorktreeErrorCode.VALIDATION_FAILED,
+            "base and candidate worktrees must be distinct",
+        )
+
+    for label, path, expected_sha in (
+        ("base", base_path, worktrees.base_sha),
+        ("candidate", candidate_path, worktrees.candidate_sha),
+    ):
+        head_result = _run_worktree_command(
+            ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+            cwd=path,
+            error_code=WorktreeErrorCode.VALIDATION_FAILED,
+            label=f"{label} worktree HEAD validation",
+        )
+        actual_sha = _commit_from_result(
+            head_result,
+            label=f"{label} worktree HEAD SHA",
+            error_code=WorktreeErrorCode.VALIDATION_FAILED,
+        )
+        if actual_sha != expected_sha:
+            raise WorktreeError(
+                WorktreeErrorCode.VALIDATION_FAILED,
+                f"{label} worktree HEAD does not match the prepared commit",
+            )
+
+        symbolic_result = _run_worktree_command(
+            ["symbolic-ref", "--quiet", "HEAD"],
+            cwd=path,
+            error_code=WorktreeErrorCode.VALIDATION_FAILED,
+            label=f"{label} detached HEAD validation",
+        )
+        if symbolic_result.returncode == 0:
+            raise WorktreeError(
+                WorktreeErrorCode.VALIDATION_FAILED,
+                f"{label} worktree HEAD is attached to a branch",
+            )
+        if symbolic_result.returncode != 1:
+            raise WorktreeError(
+                WorktreeErrorCode.VALIDATION_FAILED,
+                f"{label} detached HEAD validation failed: "
+                f"{_worktree_detail(symbolic_result)}",
+                returncode=symbolic_result.returncode,
+            )
 
 
 def _validate_cleanup_target(temporary_root: Path, target: Path) -> Path:
@@ -659,4 +739,5 @@ __all__ = [
     "WorktreeError",
     "WorktreeErrorCode",
     "prepare_worktrees",
+    "verify_prepared_worktrees",
 ]

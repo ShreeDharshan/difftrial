@@ -34,6 +34,7 @@ from .worktrees import (
     WorktreeError,
     WorktreeErrorCode,
     prepare_worktrees,
+    verify_prepared_worktrees,
 )
 from .evidence import (
     DEFAULT_EVIDENCE_SIZE_LIMIT_BYTES,
@@ -56,6 +57,12 @@ from .pytest_execution import (
     select_observation,
 )
 from .evaluation import TransitionEvaluation, evaluate_transition
+from .orchestration import (
+    VerificationExecutionError,
+    VerificationExecutionStage,
+    VerificationRun,
+    run_verification,
+)
 
 __all__ = [
     "BaselineEvaluation",
@@ -85,6 +92,7 @@ __all__ = [
     "WorktreeError",
     "WorktreeErrorCode",
     "prepare_worktrees",
+    "verify_prepared_worktrees",
     "DEFAULT_EVIDENCE_SIZE_LIMIT_BYTES",
     "EvidenceOverlay",
     "EvidenceOverlayError",
@@ -103,4 +111,8 @@ __all__ = [
     "select_observation",
     "TransitionEvaluation",
     "evaluate_transition",
+    "VerificationExecutionError",
+    "VerificationExecutionStage",
+    "VerificationRun",
+    "run_verification",
 ]
