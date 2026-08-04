@@ -36,6 +36,16 @@ def test_public_package_imports() -> None:
         "prepare_worktrees",
         "apply_evidence_overlay",
         "verify_evidence_overlay",
+        "DEFAULT_PYTEST_OUTPUT_LIMIT_BYTES",
+        "DEFAULT_PYTEST_TIMEOUT_SECONDS",
+        "PYTEST_CAPTURE_SCHEMA_VERSION",
+        "PytestExecutionError",
+        "PytestExecutionErrorCode",
+        "PytestExecutionResult",
+        "PytestExecutionStatus",
+        "regression_run_from_execution",
+        "run_pytest",
+        "select_observation",
     }
 
     assert expected_names <= set(witness.__all__)
