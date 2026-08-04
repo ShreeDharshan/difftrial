@@ -23,13 +23,40 @@ python -m pip install .
 
 ## Example
 
-Run from a clean repository whose candidate is committed at `HEAD`:
+Suppose the base commit contains:
+
+```python
+# app.py
+def value():
+    return 1
+```
+
+```python
+# tests/test_regression.py
+from app import value
+
+def test_value_is_positive():
+    assert value() > 0
+```
+
+The candidate commit changes `value()` to return `2` and adds this tracked
+evidence file:
+
+```python
+# tests/test_selected.py
+from app import value
+
+def test_value():
+    assert value() == 2
+```
+
+With both revisions committed and the candidate checked out at `HEAD`, run:
 
 ```shell
-difftrial verify --base base --evidence tests/test_selected.py \
+difftrial verify --base HEAD^ --evidence tests/test_selected.py \
   --test-id tests/test_selected.py::test_value \
-  --outcome failed --exception-category AssertionError \
-  --assertion-signature "assert value() == 2" \
+  --phase call --outcome failed \
+  --exception-category AssertionError \
   --regression tests/test_regression.py
 ```
 
@@ -43,7 +70,9 @@ as:
 ```
 
 The baseline failure contract is matched exactly by phase and outcome, with
-optional exception category, assertion signature, and output fragments.
+optional exception category, assertion signature, and output fragments. An
+assertion signature is the exact normalised failure message captured from pytest,
+which can include evaluated values rather than the original source expression.
 
 Exit codes are 0 for a verified transition, 1 for a completed but unverified
 transition, 2 for usage or input errors, and 3 for expected operational or
@@ -51,7 +80,7 @@ infrastructure failures.
 
 ## Boundaries
 
-DiffTrial supports Python 3.11–3.13 on POSIX systems. macOS is locally verified;
+DiffTrial targets Python 3.11–3.13 on POSIX systems. macOS is locally verified;
 Linux CI is pending its first hosted run. Windows is unverified and unsupported
 for v0.1. Execution is trusted-local-only and is not a sandbox: do not run code
 the operator does not trust.
@@ -60,6 +89,11 @@ The candidate tree must be clean and committed. v0.1 applies exactly one tracked
 candidate evidence file to the base. Reports may contain absolute paths, repository
 details, and captured test output. The Python API and experimental JSON schema may
 change before 1.0.
+
+Once the repository is public, report ordinary bugs through
+[GitHub Issues](https://github.com/ShreeDharshan/difftrial/issues). Follow
+[SECURITY.md](https://github.com/ShreeDharshan/difftrial/blob/main/SECURITY.md)
+for sensitive reports.
 
 ## Development
 
