@@ -37,6 +37,7 @@ class EvidenceOverlayErrorCode(str, Enum):
     CANDIDATE_NOT_TRACKED = "candidate_not_tracked"
     CANDIDATE_MISSING = "candidate_missing"
     CANDIDATE_MODIFIED = "candidate_modified"
+    WORKTREE_REVISION_MISMATCH = "worktree_revision_mismatch"
     UNSAFE_PATH = "unsafe_path"
     INVALID_FILE_TYPE = "invalid_file_type"
     FILE_TOO_LARGE = "file_too_large"
@@ -82,6 +83,11 @@ def _validate_relative_path(value: object) -> tuple[str, ...]:
             EvidenceOverlayErrorCode.INVALID_PATH,
             "evidence path must be repository-relative",
         )
+    if re.match(r"[A-Za-z]:/", value):
+        raise EvidenceOverlayError(
+            EvidenceOverlayErrorCode.INVALID_PATH,
+            "evidence path must be repository-relative",
+        )
     if "\\" in value:
         raise EvidenceOverlayError(
             EvidenceOverlayErrorCode.INVALID_PATH,
@@ -104,7 +110,7 @@ def _validate_relative_path(value: object) -> tuple[str, ...]:
             EvidenceOverlayErrorCode.INVALID_PATH,
             "evidence path must be canonical",
         )
-    if ".git" in components:
+    if any(component.casefold() == ".git" for component in components):
         raise EvidenceOverlayError(
             EvidenceOverlayErrorCode.INVALID_PATH,
             "evidence path must not address .git",
@@ -160,6 +166,7 @@ class EvidenceOverlay:
 @dataclass(frozen=True, slots=True)
 class _TreeEntry:
     mode: int
+    object_id: str
 
     @property
     def executable(self) -> bool:
@@ -332,6 +339,7 @@ def _command_failure(
 
 def _candidate_tree_entry(
     candidate_root: Path,
+    candidate_sha: str,
     relative_path: str,
 ) -> _TreeEntry:
     result = _git_overlay_command(
@@ -340,7 +348,7 @@ def _candidate_tree_entry(
             "ls-tree",
             "-z",
             "--full-tree",
-            "HEAD",
+            candidate_sha,
             "--",
             relative_path,
         ],
@@ -375,22 +383,28 @@ def _candidate_tree_entry(
         or len(fields) != 3
         or entry_path != expected_path
         or fields[1] != b"blob"
+        or not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", fields[2])
         or mode not in {0o100644, 0o100755}
     ):
         raise EvidenceOverlayError(
             EvidenceOverlayErrorCode.INVALID_FILE_TYPE,
             "candidate evidence must be a tracked regular file",
         )
-    return _TreeEntry(mode=mode & 0o777)
+    return _TreeEntry(mode=mode & 0o777, object_id=fields[2].decode("ascii"))
 
 
-def _candidate_is_unchanged(candidate_root: Path, relative_path: str) -> None:
+def _candidate_is_unchanged(
+    candidate_root: Path,
+    candidate_sha: str,
+    relative_path: str,
+    tree_entry: _TreeEntry,
+) -> None:
     result = _git_overlay_command(
         [
             "--literal-pathspecs",
             "diff",
             "--quiet",
-            "HEAD",
+            candidate_sha,
             "--",
             relative_path,
         ],
@@ -407,6 +421,48 @@ def _candidate_is_unchanged(candidate_root: Path, relative_path: str) -> None:
             result,
             label="candidate evidence modification check",
         )
+    hash_result = _git_overlay_command(
+        [
+            "--literal-pathspecs",
+            "hash-object",
+            f"--path={relative_path}",
+            "--",
+            relative_path,
+        ],
+        cwd=candidate_root,
+        label="candidate evidence content check",
+    )
+    if hash_result.returncode != 0:
+        raise _command_failure(hash_result, label="candidate evidence content check")
+    object_id = hash_result.stdout.strip()
+    if object_id != tree_entry.object_id.encode("ascii"):
+        raise EvidenceOverlayError(
+            EvidenceOverlayErrorCode.CANDIDATE_MODIFIED,
+            "candidate evidence bytes differ from the selected commit",
+        )
+
+
+def _confirm_worktree_revisions(
+    worktrees: PreparedWorktrees,
+    base_root: Path,
+    candidate_root: Path,
+) -> None:
+    for label, root, expected_sha in (
+        ("base", base_root, worktrees.base_sha),
+        ("candidate", candidate_root, worktrees.candidate_sha),
+    ):
+        result = _git_overlay_command(
+            ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+            cwd=root,
+            label=f"{label} worktree revision check",
+        )
+        if result.returncode != 0:
+            raise _command_failure(result, label=f"{label} worktree revision check")
+        if result.stdout.strip() != expected_sha.encode("ascii"):
+            raise EvidenceOverlayError(
+                EvidenceOverlayErrorCode.WORKTREE_REVISION_MISMATCH,
+                f"{label} worktree no longer addresses the selected commit",
+            )
 
 
 def _read_snapshot(
@@ -649,12 +705,22 @@ def apply_evidence_overlay(
 
     limit = _validate_size_limit(max_size_bytes)
     base_root, candidate_root = _worktree_roots(worktrees)
+    _confirm_worktree_revisions(worktrees, base_root, candidate_root)
     components = _validate_relative_path(evidence_path)
     relative_path = "/".join(components)
 
-    tree_entry = _candidate_tree_entry(candidate_root, relative_path)
+    tree_entry = _candidate_tree_entry(
+        candidate_root,
+        worktrees.candidate_sha,
+        relative_path,
+    )
     candidate_target, _ = _candidate_target(candidate_root, components)
-    _candidate_is_unchanged(candidate_root, relative_path)
+    _candidate_is_unchanged(
+        candidate_root,
+        worktrees.candidate_sha,
+        relative_path,
+        tree_entry,
+    )
     candidate_snapshot = _read_snapshot(
         candidate_target,
         limit=limit,
@@ -666,7 +732,12 @@ def apply_evidence_overlay(
             EvidenceOverlayErrorCode.CANDIDATE_MODIFIED,
             "candidate evidence executable-bit state changed after preparation",
         )
-    _candidate_is_unchanged(candidate_root, relative_path)
+    _candidate_is_unchanged(
+        candidate_root,
+        worktrees.candidate_sha,
+        relative_path,
+        tree_entry,
+    )
 
     base_target, base_stat, created = _base_target(base_root, components)
     try:
@@ -684,7 +755,12 @@ def apply_evidence_overlay(
             missing_code=EvidenceOverlayErrorCode.CANDIDATE_MISSING,
             label="candidate evidence",
         )
-        _candidate_is_unchanged(candidate_root, relative_path)
+        _candidate_is_unchanged(
+            candidate_root,
+            worktrees.candidate_sha,
+            relative_path,
+            tree_entry,
+        )
         base_after = _read_snapshot(
             base_target,
             limit=limit,
@@ -710,6 +786,7 @@ def apply_evidence_overlay(
                 EvidenceOverlayErrorCode.OVERLAY_MISMATCH,
                 "base and candidate evidence differ after overlay",
             )
+        _confirm_worktree_revisions(worktrees, base_root, candidate_root)
         return EvidenceOverlay(
             relative_path=relative_path,
             sha256=candidate_after.sha256,
@@ -745,18 +822,33 @@ def verify_evidence_overlay(
             "recorded evidence exceeds the configured size limit",
         )
     base_root, candidate_root = _worktree_roots(worktrees)
+    _confirm_worktree_revisions(worktrees, base_root, candidate_root)
     components = _validate_relative_path(overlay.relative_path)
     relative_path = "/".join(components)
-    tree_entry = _candidate_tree_entry(candidate_root, relative_path)
+    tree_entry = _candidate_tree_entry(
+        candidate_root,
+        worktrees.candidate_sha,
+        relative_path,
+    )
     candidate_target, _ = _candidate_target(candidate_root, components)
-    _candidate_is_unchanged(candidate_root, relative_path)
+    _candidate_is_unchanged(
+        candidate_root,
+        worktrees.candidate_sha,
+        relative_path,
+        tree_entry,
+    )
     candidate_snapshot = _read_snapshot(
         candidate_target,
         limit=limit,
         missing_code=EvidenceOverlayErrorCode.VERIFICATION_FAILED,
         label="candidate evidence",
     )
-    _candidate_is_unchanged(candidate_root, relative_path)
+    _candidate_is_unchanged(
+        candidate_root,
+        worktrees.candidate_sha,
+        relative_path,
+        tree_entry,
+    )
     if candidate_snapshot.mode != tree_entry.mode:
         raise EvidenceOverlayError(
             EvidenceOverlayErrorCode.CANDIDATE_MODIFIED,
@@ -785,6 +877,7 @@ def verify_evidence_overlay(
         label="base evidence",
     )
     _verify_snapshots(overlay, candidate_snapshot, base_snapshot)
+    _confirm_worktree_revisions(worktrees, base_root, candidate_root)
 
 
 __all__ = [

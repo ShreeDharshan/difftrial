@@ -20,6 +20,7 @@ from .git_inspection import (
     _command_detail,
     _commit_sha,
     _run_git_command,
+    _SHA_PATTERN,
     _validate_base_ref,
 )
 
@@ -55,10 +56,12 @@ class WorktreeError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class PreparedWorktrees:
-    """The two immutable absolute paths yielded by ``prepare_worktrees``."""
+    """Immutable paths and selected commits yielded by ``prepare_worktrees``."""
 
     base_path: Path
     candidate_path: Path
+    base_sha: str
+    candidate_sha: str
 
     def __post_init__(self) -> None:
         for field_name in ("base_path", "candidate_path"):
@@ -69,6 +72,12 @@ class PreparedWorktrees:
                 raise ValueError(f"{field_name} must be absolute")
         if self.base_path == self.candidate_path:
             raise ValueError("base_path and candidate_path must be distinct")
+        for field_name in ("base_sha", "candidate_sha"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str):
+                raise TypeError(f"{field_name} must be a string")
+            if not _SHA_PATTERN.fullmatch(value):
+                raise ValueError(f"{field_name} must be a commit SHA")
 
 
 def _worktree_detail(result: GitCommandResult) -> str:
@@ -632,6 +641,8 @@ def prepare_worktrees(selection: RevisionSelection) -> Iterator[PreparedWorktree
         yield PreparedWorktrees(
             base_path=base_path.resolve(strict=True),
             candidate_path=candidate_path.resolve(strict=True),
+            base_sha=selection.merge_base_sha,
+            candidate_sha=selection.candidate_head_sha,
         )
     except BaseException as original:
         try:

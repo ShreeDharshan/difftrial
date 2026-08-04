@@ -103,6 +103,8 @@ def test_prepares_distinct_detached_worktrees_and_preserves_source(tmp_path: Pat
         assert worktrees.base_path != worktrees.candidate_path
         assert worktrees.base_path.is_dir()
         assert worktrees.candidate_path.is_dir()
+        assert worktrees.base_sha == root_sha
+        assert worktrees.candidate_sha == candidate_sha
         assert git(worktrees.base_path, "rev-parse", "HEAD") == root_sha
         assert git(worktrees.candidate_path, "rev-parse", "HEAD") == candidate_sha
         assert (

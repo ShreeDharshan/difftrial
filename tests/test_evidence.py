@@ -193,6 +193,7 @@ def test_candidate_file_is_not_modified_by_apply(tmp_path: Path) -> None:
     [
         "",
         "/evidence.txt",
+        "C:/evidence.txt",
         "../evidence.txt",
         "a/../evidence.txt",
         "./evidence.txt",
@@ -201,6 +202,7 @@ def test_candidate_file_is_not_modified_by_apply(tmp_path: Path) -> None:
         "a\\b",
         "a\x01b",
         ".git",
+        ".GIT/config",
         "nested/.git/file",
     ],
 )
@@ -240,6 +242,53 @@ def test_modified_candidate_evidence_is_rejected(tmp_path: Path) -> None:
             apply_evidence_overlay(worktrees, "evidence.txt")
 
     assert error.value.code is EvidenceOverlayErrorCode.CANDIDATE_MODIFIED
+
+
+def test_assume_unchanged_cannot_hide_modified_candidate_evidence(
+    tmp_path: Path,
+) -> None:
+    repo, selection = evidence_repo(tmp_path)
+
+    with prepare_worktrees(selection) as worktrees:
+        git(
+            worktrees.candidate_path,
+            "update-index",
+            "--assume-unchanged",
+            "--",
+            "evidence.txt",
+        )
+        (worktrees.candidate_path / "evidence.txt").write_text(
+            "concealed modification\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(EvidenceOverlayError) as error:
+            apply_evidence_overlay(worktrees, "evidence.txt")
+
+    assert error.value.code is EvidenceOverlayErrorCode.CANDIDATE_MODIFIED
+
+
+@pytest.mark.parametrize("worktree_name", ["base", "candidate"])
+def test_repointed_worktree_is_rejected(
+    tmp_path: Path,
+    worktree_name: str,
+) -> None:
+    repo, selection = evidence_repo(tmp_path)
+
+    with prepare_worktrees(selection) as worktrees:
+        if worktree_name == "base":
+            path = worktrees.base_path
+            new_sha = worktrees.candidate_sha
+        else:
+            path = worktrees.candidate_path
+            new_sha = worktrees.base_sha
+        git(path, "checkout", "-q", "--detach", new_sha)
+        with pytest.raises(EvidenceOverlayError) as error:
+            apply_evidence_overlay(worktrees, "evidence.txt")
+
+    assert (
+        error.value.code
+        is EvidenceOverlayErrorCode.WORKTREE_REVISION_MISMATCH
+    )
 
 
 def test_candidate_directory_is_rejected(tmp_path: Path) -> None:
