@@ -2,6 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
+import witness.evaluation as evaluation_module
 from witness import (
     BaselineExpectation,
     BaselineResult,
@@ -106,7 +107,17 @@ def targeted_pass(*extra: StructuredObservation) -> PytestExecutionResult:
 
 def regression_pass(*test_ids: str) -> PytestExecutionResult:
     ids = test_ids or (TEST_ID,)
-    return execution(*(observation(test_id=test_id) for test_id in ids))
+    return execution(
+        *(
+            observation(test_id=test_id, phase=phase)
+            for test_id in ids
+            for phase in (
+                PytestPhase.SETUP,
+                PytestPhase.CALL,
+                PytestPhase.TEARDOWN,
+            )
+        )
+    )
 
 
 def verified_inputs() -> tuple[
@@ -218,19 +229,57 @@ def test_incomplete_baseline_fails_closed() -> None:
     assert result.baseline.result is BaselineResult.BASELINE_INFRA_ERROR
 
 
+def test_targeted_status_and_lifecycle_must_agree() -> None:
+    expectation, base, candidate, base_regression, candidate_regression = (
+        verified_inputs()
+    )
+    successful_status_with_failure = execution(
+        *base.observations,
+        status=PytestExecutionStatus.SUCCESS,
+    )
+    failed_status_with_pass = execution(
+        *candidate.observations,
+        status=PytestExecutionStatus.TEST_FAILURE,
+    )
+    missing_teardown = execution(
+        observation(phase=PytestPhase.SETUP),
+        observation(phase=PytestPhase.CALL),
+    )
+
+    contradictory = evaluate_transition(
+        expectation,
+        successful_status_with_failure,
+        failed_status_with_pass,
+        base_regression,
+        candidate_regression,
+    )
+    incomplete = evaluate_transition(
+        expectation,
+        base,
+        missing_teardown,
+        base_regression,
+        candidate_regression,
+    )
+
+    assert contradictory.baseline.result is BaselineResult.BASELINE_INFRA_ERROR
+    assert contradictory.candidate is CandidateResult.CANDIDATE_INFRA_ERROR
+    assert incomplete.candidate is CandidateResult.CANDIDATE_INFRA_ERROR
+
+
 @pytest.mark.parametrize(
     ("candidate_execution", "expected"),
     [
         (targeted_pass(), CandidateResult.CANDIDATE_PASS),
         (
-            execution(
-                observation(outcome=ObservedOutcome.FAILED),
-                status=PytestExecutionStatus.TEST_FAILURE,
-            ),
+            targeted_failure(),
             CandidateResult.CANDIDATE_FAIL,
         ),
         (
-            execution(observation(outcome=ObservedOutcome.SKIPPED)),
+            execution(
+                observation(phase=PytestPhase.SETUP),
+                observation(outcome=ObservedOutcome.SKIPPED),
+                observation(phase=PytestPhase.TEARDOWN),
+            ),
             CandidateResult.CANDIDATE_FAIL,
         ),
         (
@@ -374,17 +423,66 @@ def test_ambiguous_regression_conversion_uses_empty_incomplete_run() -> None:
     assert result.regression.inconclusive_reasons
 
 
+def test_regression_status_must_agree_with_observations() -> None:
+    expectation, base, candidate, _base_regression, candidate_regression = (
+        verified_inputs()
+    )
+    unexplained_failure_status = execution(
+        observation(),
+        status=PytestExecutionStatus.TEST_FAILURE,
+    )
+
+    result = evaluate_transition(
+        expectation,
+        base,
+        candidate,
+        unexplained_failure_status,
+        candidate_regression,
+    )
+
+    assert result.regression.result is RegressionResult.REGRESSION_INCONCLUSIVE
+    assert result.verdict is OverallVerdict.NOT_VERIFIED
+
+    incomplete_lifecycle = execution(observation())
+    lifecycle_result = evaluate_transition(
+        expectation,
+        base,
+        candidate,
+        incomplete_lifecycle,
+        candidate_regression,
+    )
+    assert (
+        lifecycle_result.regression.result
+        is RegressionResult.REGRESSION_INCONCLUSIVE
+    )
+
+
+def test_unexpected_internal_errors_are_not_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_selection(
+        _execution: PytestExecutionResult,
+        _test_id: str,
+    ) -> StructuredObservation:
+        raise RuntimeError("unexpected evaluator defect")
+
+    monkeypatch.setattr(evaluation_module, "select_observation", fail_selection)
+
+    with pytest.raises(RuntimeError, match="unexpected evaluator defect"):
+        evaluate_transition(*verified_inputs())
+
+
 def test_collection_only_regression_ids_are_excluded() -> None:
     expectation, base, candidate, _base_regression, _candidate_regression = (
         verified_inputs()
     )
     base_regression = execution(
-        observation(),
-        observation(OTHER_ID, PytestPhase.COLLECTION, ObservedOutcome.ERROR),
+        *regression_pass().observations,
+        observation(OTHER_ID, PytestPhase.COLLECTION, ObservedOutcome.PASSED),
     )
     candidate_regression = execution(
-        observation(),
-        observation(OTHER_ID, PytestPhase.COLLECTION, ObservedOutcome.ERROR),
+        *regression_pass().observations,
+        observation(OTHER_ID, PytestPhase.COLLECTION, ObservedOutcome.PASSED),
     )
     result = evaluate_transition(
         expectation,
@@ -398,6 +496,26 @@ def test_collection_only_regression_ids_are_excluded() -> None:
     assert result.regression.shared_transitions[0].test_id == TEST_ID
     assert result.regression.added_test_ids == ()
     assert result.regression.removed_test_ids == ()
+
+
+def test_collection_error_cannot_hide_behind_ordinary_status() -> None:
+    expectation, base, candidate, _base_regression, candidate_regression = (
+        verified_inputs()
+    )
+    contradictory = execution(
+        observation(),
+        observation(OTHER_ID, PytestPhase.COLLECTION, ObservedOutcome.ERROR),
+    )
+
+    result = evaluate_transition(
+        expectation,
+        base,
+        candidate,
+        contradictory,
+        candidate_regression,
+    )
+
+    assert result.regression.result is RegressionResult.REGRESSION_INCONCLUSIVE
 
 
 @pytest.mark.parametrize(

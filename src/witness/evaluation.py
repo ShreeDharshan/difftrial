@@ -17,10 +17,11 @@ from .models import (
     StructuredObservation,
 )
 from .pytest_execution import (
+    PytestExecutionError,
     PytestExecutionResult,
     PytestExecutionStatus,
-    select_observation,
     regression_run_from_execution,
+    select_observation,
 )
 from .regression import (
     RegressionComparison,
@@ -85,19 +86,53 @@ def _runtime_ids(execution: PytestExecutionResult) -> frozenset[str]:
     )
 
 
+def _status_matches_observations(execution: PytestExecutionResult) -> bool:
+    if execution.status not in _ORDINARY_STATUSES:
+        return False
+    if any(
+        observation.phase is PytestPhase.COLLECTION
+        and observation.outcome in {ObservedOutcome.FAILED, ObservedOutcome.ERROR}
+        for observation in execution.observations
+    ):
+        return False
+    has_runtime_failure = any(
+        observation.phase in _RUNTIME_PHASES
+        and observation.outcome in {ObservedOutcome.FAILED, ObservedOutcome.ERROR}
+        for observation in execution.observations
+    )
+    return has_runtime_failure == (
+        execution.status is PytestExecutionStatus.TEST_FAILURE
+    )
+
+
+def _runtime_lifecycles_complete(execution: PytestExecutionResult) -> bool:
+    for test_id in _runtime_ids(execution):
+        phases = {
+            observation.phase
+            for observation in execution.observations
+            if observation.test_id == test_id
+            and observation.phase in _RUNTIME_PHASES
+        }
+        if not {PytestPhase.SETUP, PytestPhase.TEARDOWN} <= phases:
+            return False
+    return True
+
+
 def _targeted_observation(
     expectation: BaselineExpectation,
     execution: PytestExecutionResult,
 ) -> StructuredObservation | None:
-    if execution.status not in _ORDINARY_STATUSES:
+    if not _status_matches_observations(execution):
         return None
     if not execution.collection_completed or not execution.execution_completed:
         return None
     if _runtime_ids(execution) != frozenset({expectation.test_id}):
         return None
+    if not _runtime_lifecycles_complete(execution):
+        return None
     try:
         return select_observation(execution, expectation.test_id)
-    except Exception:
+    except PytestExecutionError:
         return None
 
 
@@ -108,10 +143,7 @@ def _evaluate_baseline(
     observation = _targeted_observation(expectation, execution)
     if observation is None:
         return BaselineEvaluation(BaselineResult.BASELINE_INFRA_ERROR)
-    try:
-        return match_baseline(expectation, observation)
-    except Exception:
-        return BaselineEvaluation(BaselineResult.BASELINE_INFRA_ERROR)
+    return match_baseline(expectation, observation)
 
 
 def _evaluate_candidate(
@@ -136,10 +168,13 @@ def _regression_run_or_incomplete(
 ) -> RegressionRun:
     try:
         regression_run = regression_run_from_execution(execution)
-    except Exception:
+    except PytestExecutionError:
         return _incomplete_empty_run()
 
-    if execution.status not in _ORDINARY_STATUSES:
+    if (
+        not _status_matches_observations(execution)
+        or not _runtime_lifecycles_complete(execution)
+    ):
         return RegressionRun(
             observations=regression_run.observations,
             collection_completed=False,
