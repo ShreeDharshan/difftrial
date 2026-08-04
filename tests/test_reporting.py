@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -406,6 +407,26 @@ def test_markdown_dynamic_values_are_escaped_and_diagnostics_show_truncation() -
     assert "café λ" in base_stage["stderr"]
     assert "\u001b[31m" in base_stage["observations"][2]["output"]
     assert "café" in render_json_report(run)
+
+
+def test_reports_remain_utf8_encodable_with_surrogateescaped_text() -> None:
+    run = report_run()
+    selection = replace(
+        run.selection,
+        requested_base_ref="base-\udcff",
+    )
+    run = replace(run, selection=selection)
+
+    json_report = render_json_report(run)
+    markdown_report = render_markdown_report(run)
+
+    assert json_report.encode("utf-8")
+    assert markdown_report.encode("utf-8")
+    assert "\\udcff" in json_report
+    assert "\\\\udcff" in markdown_report
+    assert json.loads(json_report)["revision_provenance"]["requested_base_ref"] == (
+        "base-\udcff"
+    )
 
 
 def test_renderers_reject_invalid_inputs_and_do_not_write_files(tmp_path: Path) -> None:

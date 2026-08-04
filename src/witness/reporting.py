@@ -194,15 +194,19 @@ def _payload(run: VerificationRun) -> dict[str, object]:
 def render_json_report(run: VerificationRun) -> str:
     """Render one complete verification run as experimental JSON."""
 
-    return (
-        json.dumps(
-            _payload(_require_run(run)),
-            ensure_ascii=False,
-            sort_keys=True,
-            indent=2,
-        )
-        + "\n"
+    rendered = json.dumps(
+        _payload(_require_run(run)),
+        ensure_ascii=False,
+        sort_keys=True,
+        indent=2,
     )
+    utf8_safe = "".join(
+        f"\\u{ord(character):04x}"
+        if unicodedata.category(character) == "Cs"
+        else character
+        for character in rendered
+    )
+    return utf8_safe + "\n"
 
 
 def _markdown_value(value: object) -> str:
@@ -242,7 +246,7 @@ def _sanitize_diagnostic(value: str) -> str:
             rendered.append("\n")
         elif character == "\t":
             rendered.append(r"\t")
-        elif unicodedata.category(character) in {"Cc", "Cf", "Zl", "Zp"}:
+        elif unicodedata.category(character) in {"Cc", "Cf", "Cs", "Zl", "Zp"}:
             rendered.append(f"\\u{ord(character):04x}")
         else:
             rendered.append(character)
