@@ -55,6 +55,7 @@ from .pytest_execution import (
     run_pytest,
     select_observation,
 )
+from .evaluation import TransitionEvaluation, evaluate_transition
 
 __all__ = [
     "BaselineEvaluation",
@@ -100,4 +101,6 @@ __all__ = [
     "regression_run_from_execution",
     "run_pytest",
     "select_observation",
+    "TransitionEvaluation",
+    "evaluate_transition",
 ]

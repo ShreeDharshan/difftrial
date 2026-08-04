@@ -46,6 +46,8 @@ def test_public_package_imports() -> None:
         "regression_run_from_execution",
         "run_pytest",
         "select_observation",
+        "TransitionEvaluation",
+        "evaluate_transition",
     }
 
     assert expected_names <= set(witness.__all__)
