@@ -1,5 +1,4 @@
 import json
-from importlib import metadata
 import os
 from pathlib import Path
 import subprocess
@@ -108,24 +107,15 @@ def cli_args() -> list[str]:
 
 
 def _package_process_environment() -> dict[str, str]:
-    """Use the installed distribution when present, source only otherwise."""
+    """Use source locally and the explicitly selected installed CI package."""
 
     environment = os.environ.copy()
     project_root = Path(__file__).parents[1].resolve()
     source_root = project_root / "src"
-    installed_package = False
-    for distribution in metadata.distributions():
-        if distribution.metadata.get("Name", "").lower() != "witness":
-            continue
-        package_path = Path(
-            distribution.locate_file("witness/__main__.py")
-        ).resolve()
-        try:
-            package_path.relative_to(project_root)
-        except ValueError:
-            installed_package = True
-            break
-    if installed_package:
+    use_installed_package = (
+        environment.pop("WITNESS_TEST_INSTALLED_PACKAGE", None) == "1"
+    )
+    if use_installed_package:
         environment.pop("PYTHONPATH", None)
     else:
         environment["PYTHONPATH"] = str(source_root)
@@ -154,6 +144,22 @@ def _run_module(cwd: Path, arguments: list[str]) -> subprocess.CompletedProcess[
         check=False,
         timeout=30,
     )
+
+
+def test_package_process_environment_uses_only_explicit_installed_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_root = str((Path(__file__).parents[1] / "src").resolve())
+    monkeypatch.setenv("PYTHONPATH", "unrelated")
+    monkeypatch.delenv("WITNESS_TEST_INSTALLED_PACKAGE", raising=False)
+
+    source_environment = _package_process_environment()
+    assert source_environment["PYTHONPATH"] == source_root
+
+    monkeypatch.setenv("WITNESS_TEST_INSTALLED_PACKAGE", "1")
+    installed_environment = _package_process_environment()
+    assert "PYTHONPATH" not in installed_environment
+    assert "WITNESS_TEST_INSTALLED_PACKAGE" not in installed_environment
 
 
 def test_python_module_process_verifies_real_transition_and_cleans_worktrees(

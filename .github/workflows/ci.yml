@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -30,6 +32,8 @@ jobs:
 
       - name: Run tests
         run: python -m pytest
+        env:
+          WITNESS_TEST_INSTALLED_PACKAGE: "1"
 
       - name: Compile source and tests
         run: python -m compileall -q src tests
