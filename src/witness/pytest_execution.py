@@ -23,7 +23,7 @@ from .regression import RegressionRun, RegressionTestOutcome
 
 PYTEST_CAPTURE_SCHEMA_VERSION = "witness.pytest.capture.v1"
 DEFAULT_PYTEST_TIMEOUT_SECONDS = 60.0
-DEFAULT_PYTEST_OUTPUT_LIMIT_BYTES = 64 * 1024
+DEFAULT_PYTEST_OUTPUT_LIMIT_BYTES = 1024 * 1024
 
 _READ_CHUNK_SIZE = 8192
 _PHASE_ORDER = {
@@ -136,6 +136,31 @@ class PytestExecutionResult:
                 raise TypeError(f"{field_name} must be a string")
         if self.capture_schema_version != PYTEST_CAPTURE_SCHEMA_VERSION:
             raise ValueError("unsupported structured capture schema version")
+        expected_returncodes: dict[PytestExecutionStatus, set[int]] = {
+            PytestExecutionStatus.SUCCESS: {0},
+            PytestExecutionStatus.TEST_FAILURE: {1},
+            PytestExecutionStatus.COLLECTION_FAILURE: {1, 2},
+            PytestExecutionStatus.PYTEST_USAGE_FAILURE: {4},
+            PytestExecutionStatus.NO_TESTS_COLLECTED: {5},
+            PytestExecutionStatus.INTERRUPTED: {2},
+        }
+        allowed_returncodes = expected_returncodes.get(self.status)
+        if (
+            allowed_returncodes is not None
+            and self.returncode not in allowed_returncodes
+        ):
+            raise ValueError("status and returncode are inconsistent")
+        if self.status is PytestExecutionStatus.PYTEST_INTERNAL_FAILURE and (
+            self.returncode in {0, 1, 2, 4, 5}
+        ):
+            raise ValueError("status and returncode are inconsistent")
+        if self.execution_completed and not self.collection_completed:
+            raise ValueError("execution cannot complete when collection is incomplete")
+        if (
+            self.status is PytestExecutionStatus.COLLECTION_FAILURE
+            and self.collection_completed
+        ):
+            raise ValueError("a collection failure cannot have completed collection")
         object.__setattr__(self, "observations", observations)
 
 
@@ -385,6 +410,8 @@ class _Capture:
         self.collection_failed = False
         self.truncated = False
         self.report_categories = {}
+        self.collected_test_ids = set()
+        self.finished_test_ids = set()
         self.mark_loaded()
 
     def mark_loaded(self):
@@ -503,7 +530,12 @@ _capture = _Capture()
 
 @pytest.hookimpl
 def pytest_collection_finish(session):
-    _capture.collection_completed = True
+    _capture.collected_test_ids = {
+        item.nodeid
+        for item in session.items
+        if isinstance(getattr(item, "nodeid", None), str)
+    }
+    _capture.collection_completed = not _capture.collection_failed
 
 
 @pytest.hookimpl
@@ -544,28 +576,20 @@ def pytest_runtest_logreport(report):
     else:
         outcome = "failed"
     _capture.add(report, report.when, outcome)
-
-
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtestloop(session):
-    outcome = yield
-    try:
-        outcome.get_result()
-    except BaseException:
-        _capture.execution_completed = False
-    else:
-        _capture.execution_completed = True
+    if report.when == "teardown" and isinstance(report.nodeid, str):
+        _capture.finished_test_ids.add(report.nodeid)
 
 
 def _write_capture(session, exitstatus):
-    if (
+    _capture.collection_completed = (
+        _capture.collection_completed and not _capture.collection_failed
+    )
+    _capture.execution_completed = (
         _capture.collection_completed
-        and not _capture.collection_failed
         and not getattr(session.config.option, "collectonly", False)
         and exitstatus in (0, 1, 5)
-        and not _capture.execution_completed
-    ):
-        _capture.execution_completed = True
+        and _capture.finished_test_ids == _capture.collected_test_ids
+    )
     observations = sorted(
         _capture.observations,
         key=lambda item: (
@@ -787,6 +811,10 @@ def _read_capture(path: Path, output_limit: int) -> _ParsedCapture:
 
 
 def _status_for(returncode: int, capture: _ParsedCapture) -> PytestExecutionStatus:
+    if returncode == 3:
+        return PytestExecutionStatus.PYTEST_INTERNAL_FAILURE
+    if returncode == 4:
+        return PytestExecutionStatus.PYTEST_USAGE_FAILURE
     if capture.collection_failed:
         return PytestExecutionStatus.COLLECTION_FAILURE
     if returncode == 0:
@@ -795,10 +823,6 @@ def _status_for(returncode: int, capture: _ParsedCapture) -> PytestExecutionStat
         return PytestExecutionStatus.TEST_FAILURE
     if returncode == 2:
         return PytestExecutionStatus.INTERRUPTED
-    if returncode == 3:
-        return PytestExecutionStatus.PYTEST_INTERNAL_FAILURE
-    if returncode == 4:
-        return PytestExecutionStatus.PYTEST_USAGE_FAILURE
     if returncode == 5:
         return PytestExecutionStatus.NO_TESTS_COLLECTED
     return PytestExecutionStatus.PYTEST_INTERNAL_FAILURE
@@ -878,7 +902,6 @@ def run_pytest(
     environment["WITNESS_CAPTURE_PATH"] = str(capture_path)
     environment["WITNESS_CAPTURE_MARKER_PATH"] = str(marker_path)
     environment["WITNESS_CAPTURE_LIMIT"] = str(checked_output_limit)
-    environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment.pop("PYTEST_ADDOPTS", None)
     environment.pop("PYTEST_PLUGINS", None)
@@ -889,8 +912,8 @@ def run_pytest(
         "pytest",
         "-p",
         module_name,
-        "-p",
-        "no:cacheprovider",
+        "-o",
+        f"cache_dir={root / 'pytest-cache'}",
         *arguments,
     ]
     try:
@@ -1006,7 +1029,13 @@ def regression_run_from_execution(execution: PytestExecutionResult) -> Regressio
 
     if not isinstance(execution, PytestExecutionResult):
         raise TypeError("execution must be a PytestExecutionResult")
-    test_ids = sorted({observation.test_id for observation in execution.observations})
+    test_ids = sorted(
+        {
+            observation.test_id
+            for observation in execution.observations
+            if observation.phase is not PytestPhase.COLLECTION
+        }
+    )
     final_outcomes: list[RegressionTestOutcome] = []
     for test_id in test_ids:
         observation = select_observation(execution, test_id)

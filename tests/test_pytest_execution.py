@@ -196,11 +196,81 @@ def test_collection_failure_is_distinct_and_incomplete(tmp_path: Path) -> None:
     result = execute(tmp_path, {"test_bad.py": "def test_bad(:\n    pass\n"})
 
     assert result.status is PytestExecutionStatus.COLLECTION_FAILURE
-    assert result.collection_completed is True
+    assert result.collection_completed is False
     assert result.execution_completed is False
     assert result.observations
     assert all(item.phase is PytestPhase.COLLECTION for item in result.observations)
     assert all(item.outcome is ObservedOutcome.ERROR for item in result.observations)
+    assert regression_run_from_execution(result).observations == ()
+
+
+def test_maxfail_marks_execution_incomplete(tmp_path: Path) -> None:
+    result = execute(
+        tmp_path,
+        {
+            "test_sample.py": (
+                "def test_first():\n"
+                "    assert False\n\n"
+                "def test_second():\n"
+                "    assert True\n"
+            )
+        },
+        args=("-q", "--maxfail=1"),
+    )
+
+    assert result.status is PytestExecutionStatus.TEST_FAILURE
+    assert result.collection_completed is True
+    assert result.execution_completed is False
+    assert {
+        observation.test_id
+        for observation in result.observations
+        if observation.phase is PytestPhase.CALL
+    } == {"test_sample.py::test_first"}
+
+
+def test_installed_pytest_plugins_are_available(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plugin_root = tmp_path / "plugin-site"
+    plugin_root.mkdir()
+    (plugin_root / "witness_test_plugin.py").write_text(
+        "import pytest\n\n"
+        "@pytest.fixture\n"
+        "def witness_plugin_value():\n"
+        "    return 'loaded'\n",
+        encoding="utf-8",
+    )
+    distribution = plugin_root / "witness_test_plugin-1.0.dist-info"
+    distribution.mkdir()
+    (distribution / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: witness-test-plugin\nVersion: 1.0\n",
+        encoding="utf-8",
+    )
+    (distribution / "entry_points.txt").write_text(
+        "[pytest11]\nwitness-test-plugin = witness_test_plugin\n",
+        encoding="utf-8",
+    )
+    existing_pythonpath = os.environ.get("PYTHONPATH")
+    monkeypatch.setenv(
+        "PYTHONPATH",
+        os.pathsep.join(
+            part for part in (str(plugin_root), existing_pythonpath) if part
+        ),
+    )
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+
+    result = execute(
+        tmp_path / "run",
+        {
+            "test_sample.py": (
+                "def test_plugin(witness_plugin_value):\n"
+                "    assert witness_plugin_value == 'loaded'\n"
+            )
+        },
+    )
+
+    assert result.status is PytestExecutionStatus.SUCCESS
 
 
 def test_parametrized_ids_are_exact_and_ordered(tmp_path: Path) -> None:
@@ -254,6 +324,26 @@ def test_multiple_tests_have_stable_lexical_phase_order(tmp_path: Path) -> None:
         ("test_sample.py::test_z", PytestPhase.CALL),
         ("test_sample.py::test_z", PytestPhase.TEARDOWN),
     ]
+
+
+def test_default_limit_handles_a_medium_regression_selection(tmp_path: Path) -> None:
+    result = execute(
+        tmp_path,
+        {
+            "test_sample.py": (
+                "import pytest\n\n"
+                "@pytest.mark.parametrize('value', range(200))\n"
+                "def test_value(value):\n"
+                "    assert value >= 0\n"
+            )
+        },
+        output_limit=execution_module.DEFAULT_PYTEST_OUTPUT_LIMIT_BYTES,
+    )
+
+    regression_run = regression_run_from_execution(result)
+    assert result.status is PytestExecutionStatus.SUCCESS
+    assert result.execution_completed is True
+    assert len(regression_run.observations) == 200
 
 
 def test_no_tests_collected_is_not_successful_evidence(tmp_path: Path) -> None:
@@ -390,6 +480,25 @@ def test_selection_requires_exact_id_and_rejects_ambiguous_failures() -> None:
     assert missing.value.code is PytestExecutionErrorCode.TEST_NOT_FOUND
 
 
+def test_execution_result_rejects_inconsistent_state() -> None:
+    with pytest.raises(ValueError, match="status and returncode"):
+        PytestExecutionResult(
+            status=PytestExecutionStatus.SUCCESS,
+            observations=(),
+            collection_completed=True,
+            execution_completed=True,
+            returncode=1,
+        )
+    with pytest.raises(ValueError, match="collection is incomplete"):
+        PytestExecutionResult(
+            status=PytestExecutionStatus.INTERRUPTED,
+            observations=(),
+            collection_completed=False,
+            execution_completed=True,
+            returncode=2,
+        )
+
+
 def test_invalid_arguments_limits_and_result_construction_are_rejected(
     tmp_path: Path,
 ) -> None:
@@ -427,7 +536,16 @@ def test_invalid_arguments_limits_and_result_construction_are_rejected(
 def test_execution_models_are_immutable_and_worktree_has_no_tool_artifacts(
     tmp_path: Path,
 ) -> None:
-    repo = project(tmp_path, {"test_sample.py": "def test_ok(): pass\n"})
+    repo = project(
+        tmp_path,
+        {
+            "test_sample.py": (
+                "def test_ok(cache):\n"
+                "    cache.set('witness/value', 1)\n"
+                "    assert cache.get('witness/value', None) == 1\n"
+            )
+        },
+    )
     selection = inspect_revisions(repo, "HEAD")
     with prepare_worktrees(selection) as worktrees:
         before = sorted(
@@ -459,3 +577,10 @@ def test_status_mapping_is_explicit() -> None:
     assert _status_for(3, capture) is PytestExecutionStatus.PYTEST_INTERNAL_FAILURE
     assert _status_for(4, capture) is PytestExecutionStatus.PYTEST_USAGE_FAILURE
     assert _status_for(5, capture) is PytestExecutionStatus.NO_TESTS_COLLECTED
+    collection_capture = _ParsedCapture((), False, False, True)
+    assert _status_for(2, collection_capture) is (
+        PytestExecutionStatus.COLLECTION_FAILURE
+    )
+    assert _status_for(3, collection_capture) is (
+        PytestExecutionStatus.PYTEST_INTERNAL_FAILURE
+    )
