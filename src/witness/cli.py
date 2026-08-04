@@ -68,6 +68,10 @@ class _OutputTarget:
 
     label: str
     path: Path | None
+    parent_device: int | None = None
+    parent_inode: int | None = None
+    destination_device: int | None = None
+    destination_inode: int | None = None
 
 
 _CONTROL_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
@@ -83,12 +87,10 @@ def _contains_control(value: str) -> bool:
 def _require_text(
     value: object,
     field_name: str,
-    *,
-    reject_whitespace_only: bool = True,
 ) -> str:
     if not isinstance(value, str):
         raise _CliValidationError("invalid_value", f"{field_name} must be text")
-    if not value or (reject_whitespace_only and not value.strip()):
+    if not value or not value.strip():
         raise _CliValidationError("empty_value", f"{field_name} must not be empty")
     if _contains_control(value):
         raise _CliValidationError(
@@ -99,7 +101,7 @@ def _require_text(
 
 
 def _require_token(value: object, field_name: str) -> str:
-    return _require_text(value, field_name, reject_whitespace_only=False)
+    return _require_text(value, field_name)
 
 
 def _positive_float(value: str) -> float:
@@ -301,7 +303,8 @@ def _canonical_output_target(raw_value: object, label: str) -> _OutputTarget:
             "invalid_output_destination",
             f"{label} is not a valid path: {exc}",
         ) from exc
-    if any(part in {".", ".."} for part in raw_path.parts):
+    lexical_value = value.replace(os.altsep, os.sep) if os.altsep else value
+    if any(part in {".", ".."} for part in lexical_value.split(os.sep)):
         raise _CliValidationError(
             "noncanonical_output_destination",
             f"{label} must not contain '.' or '..' path components",
@@ -359,7 +362,18 @@ def _canonical_output_target(raw_value: object, label: str) -> _OutputTarget:
                 "invalid_output_destination",
                 f"{label} must name a regular file",
             )
-    return _OutputTarget(label, destination)
+    return _OutputTarget(
+        label,
+        destination,
+        parent_device=parent_stat.st_dev,
+        parent_inode=parent_stat.st_ino,
+        destination_device=(
+            None if destination_stat is None else destination_stat.st_dev
+        ),
+        destination_inode=(
+            None if destination_stat is None else destination_stat.st_ino
+        ),
+    )
 
 
 def _validate_output_targets(
@@ -433,20 +447,58 @@ def _raise_write_failure(
     raise error
 
 
-def _check_destination_before_replace(destination: Path) -> None:
+def _check_destination_before_replace(target: _OutputTarget) -> None:
+    assert target.path is not None
+    destination = target.path
+    parent = destination.parent
+    try:
+        parent_stat = os.lstat(parent)
+        resolved_parent = parent.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise _CliOperationalError(
+            "output_parent_changed",
+            f"could not recheck output parent: {exc}",
+        ) from exc
+    if (
+        resolved_parent != parent
+        or stat.S_ISLNK(parent_stat.st_mode)
+        or not stat.S_ISDIR(parent_stat.st_mode)
+        or parent_stat.st_dev != target.parent_device
+        or parent_stat.st_ino != target.parent_inode
+    ):
+        raise _CliOperationalError(
+            "output_parent_changed",
+            "output parent changed after validation",
+        )
+
     try:
         current = os.lstat(destination)
     except FileNotFoundError:
-        return
+        if target.destination_device is None and target.destination_inode is None:
+            return
+        raise _CliOperationalError(
+            "output_destination_changed",
+            "output destination disappeared after validation",
+        )
     except OSError as exc:
         raise _CliOperationalError(
             "output_validation_failed",
             f"could not recheck output destination: {exc}",
         ) from exc
-    if stat.S_ISLNK(current.st_mode) or not stat.S_ISREG(current.st_mode):
-        raise _CliValidationError(
-            "unsafe_output_destination",
-            "output destination changed to a non-regular file",
+    if target.destination_device is None or target.destination_inode is None:
+        raise _CliOperationalError(
+            "output_destination_changed",
+            "output destination appeared after validation",
+        )
+    if (
+        stat.S_ISLNK(current.st_mode)
+        or not stat.S_ISREG(current.st_mode)
+        or current.st_dev != target.destination_device
+        or current.st_ino != target.destination_inode
+    ):
+        raise _CliOperationalError(
+            "output_destination_changed",
+            "output destination changed after validation",
         )
 
 
@@ -455,6 +507,7 @@ def _write_file_output(target: _OutputTarget, content: str) -> None:
     destination = target.path
     temporary_path: str | None = None
     try:
+        _check_destination_before_replace(target)
         try:
             encoded = content.encode("utf-8")
         except UnicodeEncodeError as exc:
@@ -470,7 +523,7 @@ def _write_file_output(target: _OutputTarget, content: str) -> None:
             stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
-        _check_destination_before_replace(destination)
+        _check_destination_before_replace(target)
         os.replace(temporary_path, destination)
         temporary_path = None
     except _CliIssue as exc:

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -310,7 +311,10 @@ def test_missing_regression_and_both_stdout_outputs_are_rejected(
     assert "both_outputs_stdout" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("destination_kind", ["directory", "symlink", "noncanonical", "missing"])
+@pytest.mark.parametrize(
+    "destination_kind",
+    ["directory", "symlink", "noncanonical", "dot", "missing"],
+)
 def test_invalid_output_destinations_are_rejected_before_verification(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -327,6 +331,8 @@ def test_invalid_output_destinations_are_rejected_before_verification(
         destination.symlink_to(output_directory / "real.md")
     elif destination_kind == "noncanonical":
         destination = output_directory / ".." / "report.md"
+    elif destination_kind == "dot":
+        destination = "out/./report.md"
     else:
         destination = tmp_path / "missing" / "report.md"
 
@@ -378,6 +384,7 @@ def test_atomic_output_overwrite_and_failure_remove_temporary_files(
     target = cli._canonical_output_target(str(destination), "Markdown output")
     cli._write_file_output(target, "new\n")
     assert destination.read_text(encoding="utf-8") == "new\n"
+    target = cli._canonical_output_target(str(destination), "Markdown output")
 
     def fail_replace(*_args: object, **_kwargs: object) -> None:
         raise OSError("simulated replace failure")
@@ -387,6 +394,66 @@ def test_atomic_output_overwrite_and_failure_remove_temporary_files(
         cli._write_file_output(target, "failed\n")
     assert tuple(tmp_path.glob(".*.witness-*")) == ()
     assert destination.read_text(encoding="utf-8") == "new\n"
+
+
+def test_output_identity_changes_after_validation_are_rejected(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "report.md"
+    destination.write_text("original\n", encoding="utf-8")
+    target = cli._canonical_output_target(str(destination), "Markdown output")
+    replacement = tmp_path / "replacement.md"
+    replacement.write_text("replacement\n", encoding="utf-8")
+    os.replace(replacement, destination)
+
+    with pytest.raises(cli._CliOperationalError, match="changed"):
+        cli._write_file_output(target, "new\n")
+
+    assert destination.read_text(encoding="utf-8") == "replacement\n"
+    assert tuple(tmp_path.glob(".*.witness-*")) == ()
+
+
+def test_output_parent_changes_after_validation_are_rejected(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "output"
+    parent.mkdir()
+    destination = parent / "report.md"
+    target = cli._canonical_output_target(str(destination), "Markdown output")
+    parent.rename(tmp_path / "moved-output")
+    parent.mkdir()
+
+    with pytest.raises(cli._CliOperationalError, match="parent changed"):
+        cli._write_file_output(target, "new\n")
+
+    assert not destination.exists()
+    assert tuple(parent.glob(".*.witness-*")) == ()
+
+
+def test_whitespace_only_pytest_tokens_are_usage_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    called = False
+
+    def unexpected(*_args: object, **_kwargs: object) -> object:
+        nonlocal called
+        called = True
+        raise AssertionError("verification must not start")
+
+    monkeypatch.setattr(cli, "run_verification", unexpected)
+
+    assert cli.main(cli_args() + ["--targeted-pytest-arg=   "]) == 2
+    assert called is False
+
+
+def test_package_declares_pytest_for_the_default_interpreter() -> None:
+    configuration = tomllib.loads(
+        (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    )
+
+    assert configuration["project"]["dependencies"] == ["pytest>=7.4"]
 
 
 @pytest.mark.parametrize(

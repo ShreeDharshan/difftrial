@@ -10,10 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
 authors = [{name = "Witness contributors"}]
-dependencies = []
-
-[project.optional-dependencies]
-test = ["pytest>=7.4"]
+dependencies = ["pytest>=7.4"]
 
 [project.scripts]
 witness = "witness.cli:main"
