@@ -9,7 +9,7 @@ This is bounded evidence, not proof of complete correctness.
 
 ## Install
 
-Once `0.1.0` is published:
+From PyPI:
 
 ```shell
 python -m pip install difftrial
