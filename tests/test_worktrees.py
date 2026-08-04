@@ -130,9 +130,11 @@ def test_prepares_distinct_detached_worktrees_and_preserves_source(tmp_path: Pat
         )
         base_path = worktrees.base_path
         candidate_path = worktrees.candidate_path
+        temporary_root = worktrees.base_path.parent
 
     assert not base_path.exists()
     assert not candidate_path.exists()
+    assert not temporary_root.exists()
     assert git(repo, "rev-parse", "HEAD") == before_head
     assert git(repo, "status", "--porcelain=v1", "--untracked-files=all") == before_status
     assert_no_prepared_worktrees(repo)
@@ -433,15 +435,25 @@ def test_cleanup_failure_is_propagated(tmp_path: Path, monkeypatch: pytest.Monke
 
     monkeypatch.setattr(worktree_module, "_cleanup_worktree", fail_candidate_cleanup)
 
-    with pytest.raises(BaseExceptionGroup) as error:
-        with prepare_worktrees(selection):
-            pass
+    prepared: PreparedWorktrees | None = None
+    try:
+        with pytest.raises(BaseExceptionGroup) as error:
+            with prepare_worktrees(selection) as worktrees:
+                prepared = worktrees
 
-    assert any(
-        isinstance(child, WorktreeError)
-        and child.code is WorktreeErrorCode.CLEANUP_FAILED
-        for child in error.value.exceptions
-    )
+        assert any(
+            isinstance(child, WorktreeError)
+            and child.code is WorktreeErrorCode.CLEANUP_FAILED
+            for child in error.value.exceptions
+        )
+    finally:
+        if prepared is not None:
+            temporary_root = prepared.base_path.parent
+            for target in (prepared.candidate_path, prepared.base_path):
+                real_cleanup(repo, temporary_root, target)
+            worktree_module._remove_temporary_root(temporary_root)
+
+    assert_no_prepared_worktrees(repo)
 
 
 def test_body_and_cleanup_failures_are_both_preserved(
@@ -449,6 +461,7 @@ def test_body_and_cleanup_failures_are_both_preserved(
 ) -> None:
     repo, _root_sha, _base_tip_sha, _candidate_sha = divergent_repo(tmp_path)
     selection = selection_for(repo)
+    real_cleanup = worktree_module._cleanup_worktree
 
     def fail_cleanup(
         _repository_root: Path, _temporary_root: Path, _target: Path
@@ -457,19 +470,33 @@ def test_body_and_cleanup_failures_are_both_preserved(
 
     monkeypatch.setattr(worktree_module, "_cleanup_worktree", fail_cleanup)
 
-    with pytest.raises(BaseExceptionGroup) as error:
-        with prepare_worktrees(selection):
-            raise ValueError("body failed")
+    prepared: PreparedWorktrees | None = None
+    try:
+        with pytest.raises(BaseExceptionGroup) as error:
+            with prepare_worktrees(selection) as worktrees:
+                prepared = worktrees
+                raise ValueError("body failed")
 
-    assert isinstance(error.value.exceptions[0], ValueError)
-    assert any(
-        isinstance(child, WorktreeError)
-        or (
-            isinstance(child, BaseExceptionGroup)
-            and any(isinstance(nested, WorktreeError) for nested in child.exceptions)
+        assert isinstance(error.value.exceptions[0], ValueError)
+        assert any(
+            isinstance(child, WorktreeError)
+            or (
+                isinstance(child, BaseExceptionGroup)
+                and any(
+                    isinstance(nested, WorktreeError)
+                    for nested in child.exceptions
+                )
+            )
+            for child in error.value.exceptions[1:]
         )
-        for child in error.value.exceptions[1:]
-    )
+    finally:
+        if prepared is not None:
+            temporary_root = prepared.base_path.parent
+            for target in (prepared.candidate_path, prepared.base_path):
+                real_cleanup(repo, temporary_root, target)
+            worktree_module._remove_temporary_root(temporary_root)
+
+    assert_no_prepared_worktrees(repo)
 
 
 def test_worktree_error_model_is_typed_and_bounded() -> None:
