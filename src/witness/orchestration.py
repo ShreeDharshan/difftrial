@@ -7,6 +7,7 @@ from enum import Enum
 import math
 import os
 from pathlib import Path
+import shutil
 import unicodedata
 from typing import Sequence
 
@@ -87,7 +88,10 @@ def _python_executable(value: object) -> str:
         raise ValueError("python_executable must not be empty")
     if any(unicodedata.category(character) == "Cc" for character in executable):
         raise ValueError("python_executable must not contain control characters")
-    return executable
+    if os.path.dirname(executable):
+        return os.path.abspath(executable)
+    located = shutil.which(executable)
+    return os.path.abspath(located if located is not None else executable)
 
 
 def _timeout(value: object) -> float:

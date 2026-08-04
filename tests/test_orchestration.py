@@ -397,3 +397,12 @@ def test_unordered_or_invalid_execution_inputs_are_rejected(tmp_path: Path) -> N
             sys.executable,
             timeout=0,
         )
+
+
+def test_python_executable_is_stabilized_before_worktree_execution() -> None:
+    relative_executable = os.path.relpath(sys.executable, Path.cwd())
+
+    normalized = orchestration_module._python_executable(relative_executable)
+
+    assert Path(normalized).is_absolute()
+    assert os.path.samefile(normalized, sys.executable)
