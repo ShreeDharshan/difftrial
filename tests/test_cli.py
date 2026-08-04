@@ -1,4 +1,5 @@
 import json
+from importlib import metadata
 import os
 from pathlib import Path
 import subprocess
@@ -104,6 +105,114 @@ def cli_args() -> list[str]:
         "--targeted-pytest-arg=-q",
         "--regression-pytest-arg=-q",
     ]
+
+
+def _package_process_environment() -> dict[str, str]:
+    """Use the installed distribution when present, source only otherwise."""
+
+    environment = os.environ.copy()
+    project_root = Path(__file__).parents[1].resolve()
+    source_root = project_root / "src"
+    installed_package = False
+    for distribution in metadata.distributions():
+        if distribution.metadata.get("Name", "").lower() != "witness":
+            continue
+        package_path = Path(
+            distribution.locate_file("witness/__main__.py")
+        ).resolve()
+        try:
+            package_path.relative_to(project_root)
+        except ValueError:
+            installed_package = True
+            break
+    if installed_package:
+        environment.pop("PYTHONPATH", None)
+    else:
+        environment["PYTHONPATH"] = str(source_root)
+    environment.update(
+        {
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "LC_ALL": "C",
+            "LANG": "C",
+        }
+    )
+    return environment
+
+
+def _run_module(cwd: Path, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "witness", *arguments],
+        cwd=cwd,
+        env=_package_process_environment(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=30,
+    )
+
+
+def test_python_module_process_verifies_real_transition_and_cleans_worktrees(
+    tmp_path: Path,
+) -> None:
+    repo = verification_project(tmp_path)
+    result = _run_module(
+        repo,
+        [
+            "verify",
+            "--base=base",
+            "--evidence=tests/test_selected.py",
+            "--test-id=tests/test_selected.py::test_value",
+            "--regression=tests/test_regression.py",
+            "--targeted-pytest-arg=-q",
+            "--regression-pytest-arg=-q",
+        ],
+    )
+
+    assert result.returncode == 0
+    assert result.stdout.startswith("# Witness verification report\n")
+    assert "VERIFIED_TRANSITION" in result.stdout
+    assert result.stderr == ""
+    assert git(repo, "status", "--porcelain=v1", "--untracked-files=all") == ""
+    assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_python_module_process_usage_error_is_bounded_without_traceback(
+    tmp_path: Path,
+) -> None:
+    result = _run_module(tmp_path, ["verify"])
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "usage:" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_python_module_process_expected_git_failure_returns_three_and_cleans_repo(
+    tmp_path: Path,
+) -> None:
+    repo = verification_project(tmp_path)
+    result = _run_module(
+        repo,
+        [
+            "verify",
+            "--base=missing-ref",
+            "--evidence=tests/test_selected.py",
+            "--test-id=tests/test_selected.py::test_value",
+            "--regression=tests/test_regression.py",
+        ],
+    )
+
+    assert result.returncode == 3
+    assert result.stdout == ""
+    assert "git:base_ref_not_found" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert git(repo, "status", "--porcelain=v1", "--untracked-files=all") == ""
+    assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
 def test_verified_real_run_returns_zero_markdown_and_leaves_source_unchanged(
