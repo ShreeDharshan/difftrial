@@ -8,6 +8,10 @@ def test_public_package_imports() -> None:
         "BaselineMatchResult",
         "BaselineResult",
         "CandidateResult",
+        "DEFAULT_EVIDENCE_SIZE_LIMIT_BYTES",
+        "EvidenceOverlay",
+        "EvidenceOverlayError",
+        "EvidenceOverlayErrorCode",
         "GitErrorCode",
         "GitInspectionError",
         "MismatchCode",
@@ -30,6 +34,8 @@ def test_public_package_imports() -> None:
         "inspect_revisions",
         "match_baseline",
         "prepare_worktrees",
+        "apply_evidence_overlay",
+        "verify_evidence_overlay",
     }
 
     assert expected_names <= set(witness.__all__)

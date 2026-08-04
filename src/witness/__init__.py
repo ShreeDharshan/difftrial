@@ -35,6 +35,14 @@ from .worktrees import (
     WorktreeErrorCode,
     prepare_worktrees,
 )
+from .evidence import (
+    DEFAULT_EVIDENCE_SIZE_LIMIT_BYTES,
+    EvidenceOverlay,
+    EvidenceOverlayError,
+    EvidenceOverlayErrorCode,
+    apply_evidence_overlay,
+    verify_evidence_overlay,
+)
 
 __all__ = [
     "BaselineEvaluation",
@@ -64,4 +72,10 @@ __all__ = [
     "WorktreeError",
     "WorktreeErrorCode",
     "prepare_worktrees",
+    "DEFAULT_EVIDENCE_SIZE_LIMIT_BYTES",
+    "EvidenceOverlay",
+    "EvidenceOverlayError",
+    "EvidenceOverlayErrorCode",
+    "apply_evidence_overlay",
+    "verify_evidence_overlay",
 ]

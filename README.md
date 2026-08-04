@@ -16,8 +16,9 @@ Version 0.1 is trusted-local-only. It does not claim to sandbox executed code.
 ## Current scope
 
 This slice contains immutable models, deterministic comparison, read-only Git
-revision inspection, and temporary detached worktrees. Evidence execution, pytest
-collection, reporting, and candidate/regression orchestration are not implemented.
+revision inspection, temporary detached worktrees, and one-file evidence overlays.
+Evidence execution, pytest collection, reporting, and candidate/regression orchestration
+are not implemented.
 
 ## Development
 
