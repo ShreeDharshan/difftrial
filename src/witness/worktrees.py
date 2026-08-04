@@ -423,47 +423,13 @@ def _remove_registration(registration: Path) -> None:
         ) from exc
 
 
-def _legacy_remove_worktree(repository_root: Path, target: Path) -> None:
-    registration = _registration_for_target(repository_root, target)
+def _legacy_remove_worktree(target: Path, registration: Path) -> None:
     _remove_owned_target(target)
-    if registration is not None:
-        _remove_registration(registration)
+    _remove_registration(registration)
 
 
 def _remove_command_is_unsupported(result: GitCommandResult) -> bool:
     return result.returncode == 129 and "usage: git worktree add" in _worktree_detail(result)
-
-
-def _registered_worktree_paths(repository_root: Path) -> set[Path]:
-    result = _run_worktree_command(
-        ["worktree", "list", "--porcelain"],
-        cwd=repository_root,
-        error_code=WorktreeErrorCode.CLEANUP_FAILED,
-        label="worktree registration check",
-    )
-    _require_success(
-        result,
-        error_code=WorktreeErrorCode.CLEANUP_FAILED,
-        label="worktree registration check",
-    )
-    try:
-        output = result.stdout.decode("utf-8", errors="strict")
-    except UnicodeDecodeError as exc:
-        raise WorktreeError(
-            WorktreeErrorCode.CLEANUP_FAILED,
-            "worktree registration output was not valid UTF-8",
-        ) from exc
-    paths: set[Path] = set()
-    for line in output.splitlines():
-        if line.startswith("worktree "):
-            try:
-                paths.add(Path(line[9:]).resolve(strict=False))
-            except (OSError, RuntimeError, ValueError) as exc:
-                raise WorktreeError(
-                    WorktreeErrorCode.CLEANUP_FAILED,
-                    f"invalid worktree registration path: {exc}",
-                ) from exc
-    return paths
 
 
 def _cleanup_worktree(
@@ -472,10 +438,10 @@ def _cleanup_worktree(
     target: Path,
 ) -> None:
     resolved_target = _validate_cleanup_target(temporary_root, target)
-    registered = _registered_worktree_paths(repository_root)
-    if resolved_target not in registered and not resolved_target.exists():
+    registration = _registration_for_target(repository_root, resolved_target)
+    if registration is None and not resolved_target.exists():
         return
-    if resolved_target not in registered:
+    if registration is None:
         raise WorktreeError(
             WorktreeErrorCode.CLEANUP_FAILED,
             "cleanup target exists but is not a registered worktree",
@@ -487,7 +453,7 @@ def _cleanup_worktree(
         label="worktree removal",
     )
     if result.returncode != 0 and _remove_command_is_unsupported(result):
-        _legacy_remove_worktree(repository_root, resolved_target)
+        _legacy_remove_worktree(resolved_target, registration)
     else:
         _require_success(
             result,
@@ -498,6 +464,11 @@ def _cleanup_worktree(
         raise WorktreeError(
             WorktreeErrorCode.CLEANUP_FAILED,
             "Git reported worktree removal success but the path remains",
+        )
+    if _registration_for_target(repository_root, resolved_target) is not None:
+        raise WorktreeError(
+            WorktreeErrorCode.CLEANUP_FAILED,
+            "worktree registration remains after cleanup",
         )
 
 
@@ -537,10 +508,9 @@ def _cleanup_all(
             failures.append(exc)
 
     try:
-        remaining = _registered_worktree_paths(repository_root)
         for target in targets:
             resolved_target = target.resolve(strict=False)
-            if resolved_target in remaining:
+            if _registration_for_target(repository_root, resolved_target) is not None:
                 failures.append(
                     WorktreeError(
                         WorktreeErrorCode.CLEANUP_FAILED,
@@ -650,6 +620,13 @@ def prepare_worktrees(selection: RevisionSelection) -> Iterator[PreparedWorktree
                 raise WorktreeError(
                     WorktreeErrorCode.VALIDATION_FAILED,
                     "worktree HEAD is attached to a branch",
+                )
+            if symbolic_result.returncode != 1:
+                raise WorktreeError(
+                    WorktreeErrorCode.VALIDATION_FAILED,
+                    "detached HEAD validation failed: "
+                    f"{_worktree_detail(symbolic_result)}",
+                    returncode=symbolic_result.returncode,
                 )
 
         yield PreparedWorktrees(

@@ -237,6 +237,35 @@ def test_created_worktree_head_mismatch_is_validation_failure(
     assert_no_prepared_worktrees(repo)
 
 
+def test_symbolic_ref_error_is_not_treated_as_detached_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _root_sha, _base_tip_sha, _candidate_sha = divergent_repo(tmp_path)
+    selection = selection_for(repo)
+    real_runner = worktree_module._run_git_command
+
+    def fail_symbolic_ref(
+        args: list[str] | tuple[str, ...],
+        *,
+        cwd: Path,
+        timeout: float = DEFAULT_GIT_TIMEOUT_SECONDS,
+        output_limit: int = DEFAULT_OUTPUT_LIMIT_BYTES,
+    ) -> GitCommandResult:
+        if list(args) == ["symbolic-ref", "--quiet", "HEAD"]:
+            return GitCommandResult(128, b"", b"simulated symbolic-ref failure")
+        return real_runner(args, cwd=cwd, timeout=timeout, output_limit=output_limit)
+
+    monkeypatch.setattr(worktree_module, "_run_git_command", fail_symbolic_ref)
+
+    with pytest.raises(WorktreeError) as error:
+        with prepare_worktrees(selection):
+            pytest.fail("worktree validation should fail")
+
+    assert error.value.code is WorktreeErrorCode.VALIDATION_FAILED
+    assert error.value.returncode == 128
+    assert_no_prepared_worktrees(repo)
+
+
 def test_stale_selection_after_candidate_head_changes(tmp_path: Path) -> None:
     repo, _root_sha, _base_tip_sha, _candidate_sha = divergent_repo(tmp_path)
     selection = selection_for(repo)
