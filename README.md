@@ -80,8 +80,8 @@ infrastructure failures.
 
 ## Boundaries
 
-DiffTrial targets Python 3.11–3.13 on POSIX systems. macOS is locally verified;
-Linux CI is pending its first hosted run. Windows is unverified and unsupported
+DiffTrial targets Python 3.11–3.13 on POSIX systems. macOS is locally verified,
+and Linux is verified through GitHub Actions. Windows is unverified and unsupported
 for v0.1. Execution is trusted-local-only and is not a sandbox: do not run code
 the operator does not trust.
 
@@ -90,7 +90,7 @@ candidate evidence file to the base. Reports may contain absolute paths, reposit
 details, and captured test output. The Python API and experimental JSON schema may
 change before 1.0.
 
-Once the repository is public, report ordinary bugs through
+Report ordinary bugs through
 [GitHub Issues](https://github.com/ShreeDharshan/difftrial/issues). Follow
 [SECURITY.md](https://github.com/ShreeDharshan/difftrial/blob/main/SECURITY.md)
 for sensitive reports.
