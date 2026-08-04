@@ -1,4 +1,4 @@
-import witness
+import difftrial
 
 
 def test_public_package_imports() -> None:
@@ -58,6 +58,6 @@ def test_public_package_imports() -> None:
         "render_markdown_report",
     }
 
-    assert expected_names <= set(witness.__all__)
+    assert expected_names <= set(difftrial.__all__)
     for name in expected_names:
-        assert getattr(witness, name)
+        assert getattr(difftrial, name)

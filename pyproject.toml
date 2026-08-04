@@ -1,19 +1,38 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "witness"
+name = "difftrial"
 version = "0.1.0"
-description = "A provisional tool for bounded regression-transition evidence"
+description = "A bounded red-to-green regression-transition verifier for Git repositories."
 readme = "README.md"
 requires-python = ">=3.11"
-license = {file = "LICENSE"}
-authors = [{name = "Witness contributors"}]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{name = "Shree Dharshan Santhagunam"}]
+maintainers = [{name = "Shree Dharshan Santhagunam"}]
+keywords = ["git", "pytest", "regression testing", "verification"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: POSIX",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = ["pytest>=7.4"]
 
 [project.scripts]
-witness = "witness.cli:main"
+difftrial = "difftrial.cli:main"
+
+[project.urls]
+Source = "https://github.com/ShreeDharshan/difftrial"
+Issues = "https://github.com/ShreeDharshan/difftrial/issues"
+Changelog = "https://github.com/ShreeDharshan/difftrial/releases"
 
 [tool.setuptools.packages.find]
 where = ["src"]

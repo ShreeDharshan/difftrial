@@ -1,43 +1,67 @@
-# Witness
+# DiffTrial
 
-Witness is a provisional Python tool for checking a bounded regression transition
-between a known failing baseline and a candidate revision.
+DiffTrial is a bounded red-to-green regression-transition verifier for Git
+repositories. It checks one tracked evidence file against a committed base and
+candidate revision: the base must fail for the expected deterministic reason, the
+candidate must pass, and selected shared regression tests must not regress.
 
-The intended red-to-green check uses identical selected evidence: the baseline
-must fail for the expected deterministic reason, the candidate must pass, and
-shared regression tests must not move from pass to fail. This is bounded evidence,
-not proof of complete correctness.
+This is bounded evidence, not proof of complete correctness.
 
-The name “Witness” and the `witness` package are provisional and must not be
-published as a package or public service.
+## Install
 
-Version 0.1 is trusted-local-only. It does not claim to sandbox executed code.
-
-## Current scope
-
-This slice contains immutable models, deterministic comparison, read-only Git
-revision inspection, temporary detached worktrees, one-file evidence overlays,
-structured trusted-local pytest execution, fail-closed evaluation/orchestration,
-deterministic reports, and the `verify` CLI command.
-
-## CLI
-
-From a clean local repository:
+Once `0.1.0` is published:
 
 ```shell
-witness verify --base base --evidence tests/test_selected.py \
+python -m pip install difftrial
+```
+
+From a source checkout:
+
+```shell
+python -m pip install .
+```
+
+## Example
+
+Run from a clean repository whose candidate is committed at `HEAD`:
+
+```shell
+difftrial verify --base base --evidence tests/test_selected.py \
   --test-id tests/test_selected.py::test_value \
+  --outcome failed --exception-category AssertionError \
+  --assertion-signature "assert value() == 2" \
   --regression tests/test_regression.py
 ```
 
-Exit code 0 means the bounded transition was verified, 1 means it completed but
-was not verified, and 3 means an expected operational failure occurred. Usage and
-input errors use exit code 2. The name and JSON report schema remain provisional
-and experimental.
+The same tracked evidence is overlaid onto the base worktree and tested with the
+same supplied interpreter and environment. A successful run emits a report such
+as:
+
+```text
+# DiffTrial verification report
+- Verdict: VERIFIED_TRANSITION
+```
+
+The baseline failure contract is matched exactly by phase and outcome, with
+optional exception category, assertion signature, and output fragments.
+
+Exit codes are 0 for a verified transition, 1 for a completed but unverified
+transition, 2 for usage or input errors, and 3 for expected operational or
+infrastructure failures.
+
+## Boundaries
+
+DiffTrial supports Python 3.11–3.13 on POSIX systems. macOS is locally verified;
+Linux CI is pending its first hosted run. Windows is unverified and unsupported
+for v0.1. Execution is trusted-local-only and is not a sandbox: do not run code
+the operator does not trust.
+
+The candidate tree must be clean and committed. v0.1 applies exactly one tracked
+candidate evidence file to the base. Reports may contain absolute paths, repository
+details, and captured test output. The Python API and experimental JSON schema may
+change before 1.0.
 
 ## Development
-
-Run the tests with:
 
 ```shell
 python -m pytest

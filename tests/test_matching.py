@@ -1,6 +1,6 @@
 import pytest
 
-from witness import (
+from difftrial import (
     BaselineExpectation,
     BaselineResult,
     MismatchCode,

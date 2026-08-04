@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-import witness.pytest_execution as execution_module
-from witness import (
+import difftrial.pytest_execution as execution_module
+from difftrial import (
     ObservedOutcome,
     PytestExecutionError,
     PytestExecutionErrorCode,
@@ -21,8 +21,8 @@ from witness import (
     run_pytest,
     select_observation,
 )
-from witness.pytest_execution import _ParsedCapture, _status_for
-from witness.models import StructuredObservation
+from difftrial.pytest_execution import _ParsedCapture, _status_for
+from difftrial.models import StructuredObservation
 
 
 def git(repo: Path, *args: str) -> str:
@@ -55,8 +55,8 @@ def project(tmp_path: Path, files: dict[str, str]) -> Path:
     repo.mkdir()
     git(repo, "init", "-q")
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(repo, "config", "user.name", "Witness Test")
-    git(repo, "config", "user.email", "witness@example.invalid")
+    git(repo, "config", "user.name", "DiffTrial Test")
+    git(repo, "config", "user.email", "difftrial@example.invalid")
     for relative_path, content in files.items():
         path = repo.joinpath(*relative_path.split("/"))
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -234,21 +234,21 @@ def test_installed_pytest_plugins_are_available(
 ) -> None:
     plugin_root = tmp_path / "plugin-site"
     plugin_root.mkdir()
-    (plugin_root / "witness_test_plugin.py").write_text(
+    (plugin_root / "difftrial_test_plugin.py").write_text(
         "import pytest\n\n"
         "@pytest.fixture\n"
-        "def witness_plugin_value():\n"
+        "def difftrial_plugin_value():\n"
         "    return 'loaded'\n",
         encoding="utf-8",
     )
-    distribution = plugin_root / "witness_test_plugin-1.0.dist-info"
+    distribution = plugin_root / "difftrial_test_plugin-1.0.dist-info"
     distribution.mkdir()
     (distribution / "METADATA").write_text(
-        "Metadata-Version: 2.1\nName: witness-test-plugin\nVersion: 1.0\n",
+        "Metadata-Version: 2.1\nName: difftrial-test-plugin\nVersion: 1.0\n",
         encoding="utf-8",
     )
     (distribution / "entry_points.txt").write_text(
-        "[pytest11]\nwitness-test-plugin = witness_test_plugin\n",
+        "[pytest11]\ndifftrial-test-plugin = difftrial_test_plugin\n",
         encoding="utf-8",
     )
     existing_pythonpath = os.environ.get("PYTHONPATH")
@@ -264,8 +264,8 @@ def test_installed_pytest_plugins_are_available(
         tmp_path / "run",
         {
             "test_sample.py": (
-                "def test_plugin(witness_plugin_value):\n"
-                "    assert witness_plugin_value == 'loaded'\n"
+                "def test_plugin(difftrial_plugin_value):\n"
+                "    assert difftrial_plugin_value == 'loaded'\n"
             )
         },
     )
@@ -398,7 +398,7 @@ def test_malformed_and_missing_capture_are_infrastructure_errors(
         "import os\n"
         "import pytest\n"
         "def pytest_sessionfinish(session, exitstatus):\n"
-        "    with open(os.environ['WITNESS_CAPTURE_PATH'], 'w') as stream:\n"
+        "    with open(os.environ['DIFFTRIAL_CAPTURE_PATH'], 'w') as stream:\n"
         "        stream.write('not json')\n"
     )
     monkeypatch.setattr(execution_module, "_CAPTURE_PLUGIN_SOURCE", malformed_source)
@@ -541,8 +541,8 @@ def test_execution_models_are_immutable_and_worktree_has_no_tool_artifacts(
         {
             "test_sample.py": (
                 "def test_ok(cache):\n"
-                "    cache.set('witness/value', 1)\n"
-                "    assert cache.get('witness/value', None) == 1\n"
+                "    cache.set('difftrial/value', 1)\n"
+                "    assert cache.get('difftrial/value', None) == 1\n"
             )
         },
     )

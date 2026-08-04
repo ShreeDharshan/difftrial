@@ -5,13 +5,13 @@ import subprocess
 
 import pytest
 
-from witness import (
+from difftrial import (
     GitErrorCode,
     GitInspectionError,
     RevisionSelection,
     inspect_revisions,
 )
-from witness.git_inspection import _run_git_command
+from difftrial.git_inspection import _run_git_command
 
 
 def git(repo: Path, *args: str) -> str:
@@ -45,8 +45,8 @@ def init_repo(tmp_path: Path) -> Path:
     repo.mkdir()
     git(repo, "init", "-q")
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(repo, "config", "user.name", "Witness Test")
-    git(repo, "config", "user.email", "witness@example.invalid")
+    git(repo, "config", "user.name", "DiffTrial Test")
+    git(repo, "config", "user.email", "difftrial@example.invalid")
     return repo
 
 

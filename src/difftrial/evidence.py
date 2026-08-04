@@ -603,7 +603,7 @@ def _atomic_write(
     try:
         with tempfile.NamedTemporaryFile(
             mode="w+b",
-            prefix=f".{target.name}.witness-",
+            prefix=f".{target.name}.difftrial-",
             dir=target.parent,
             delete=False,
         ) as temporary_file:

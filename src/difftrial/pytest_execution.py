@@ -21,7 +21,7 @@ from .models import ObservedOutcome, PytestPhase, StructuredObservation
 from .regression import RegressionRun, RegressionTestOutcome
 
 
-PYTEST_CAPTURE_SCHEMA_VERSION = "witness.pytest.capture.v1"
+PYTEST_CAPTURE_SCHEMA_VERSION = "difftrial.pytest.capture.v1"
 DEFAULT_PYTEST_TIMEOUT_SECONDS = 60.0
 DEFAULT_PYTEST_OUTPUT_LIMIT_BYTES = 1024 * 1024
 
@@ -395,15 +395,15 @@ import tempfile
 import pytest
 
 
-_SCHEMA_VERSION = "witness.pytest.capture.v1"
+_SCHEMA_VERSION = "difftrial.pytest.capture.v1"
 _PHASE_ORDER = {"collection": 0, "setup": 1, "call": 2, "teardown": 3}
 
 
 class _Capture:
     def __init__(self):
-        self.path = os.environ["WITNESS_CAPTURE_PATH"]
-        self.marker_path = os.environ["WITNESS_CAPTURE_MARKER_PATH"]
-        self.limit = int(os.environ["WITNESS_CAPTURE_LIMIT"])
+        self.path = os.environ["DIFFTRIAL_CAPTURE_PATH"]
+        self.marker_path = os.environ["DIFFTRIAL_CAPTURE_MARKER_PATH"]
+        self.limit = int(os.environ["DIFFTRIAL_CAPTURE_LIMIT"])
         self.observations = []
         self.collection_completed = False
         self.execution_completed = False
@@ -420,7 +420,7 @@ class _Capture:
         try:
             parent = os.path.dirname(self.marker_path) or "."
             descriptor, temporary_path = tempfile.mkstemp(
-                prefix=".witness-plugin-", dir=parent
+                prefix=".difftrial-plugin-", dir=parent
             )
             os.close(descriptor)
             descriptor = None
@@ -610,7 +610,7 @@ def _write_capture(session, exitstatus):
     descriptor = None
     try:
         descriptor, temporary_path = tempfile.mkstemp(
-            prefix=".witness-capture-", dir=parent
+            prefix=".difftrial-capture-", dir=parent
         )
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             descriptor = None
@@ -831,8 +831,8 @@ def _status_for(returncode: int, capture: _ParsedCapture) -> PytestExecutionStat
 def _capture_root() -> tuple[Path, str, Path, Path, Path]:
     root: Path | None = None
     try:
-        root = Path(tempfile.mkdtemp(prefix="witness-pytest-")).resolve(strict=True)
-        module_name = f"_witness_capture_{uuid.uuid4().hex}"
+        root = Path(tempfile.mkdtemp(prefix="difftrial-pytest-")).resolve(strict=True)
+        module_name = f"_difftrial_capture_{uuid.uuid4().hex}"
         module_path = root / f"{module_name}.py"
         capture_path = root / "capture.json"
         marker_path = root / "plugin-loaded"
@@ -899,9 +899,9 @@ def run_pytest(
     environment["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(root), existing_pythonpath) if part
     )
-    environment["WITNESS_CAPTURE_PATH"] = str(capture_path)
-    environment["WITNESS_CAPTURE_MARKER_PATH"] = str(marker_path)
-    environment["WITNESS_CAPTURE_LIMIT"] = str(checked_output_limit)
+    environment["DIFFTRIAL_CAPTURE_PATH"] = str(capture_path)
+    environment["DIFFTRIAL_CAPTURE_MARKER_PATH"] = str(marker_path)
+    environment["DIFFTRIAL_CAPTURE_LIMIT"] = str(checked_output_limit)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment.pop("PYTEST_ADDOPTS", None)
     environment.pop("PYTEST_PLUGINS", None)

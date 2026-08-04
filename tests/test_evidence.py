@@ -7,8 +7,8 @@ import subprocess
 
 import pytest
 
-import witness.evidence as evidence_module
-from witness import (
+import difftrial.evidence as evidence_module
+from difftrial import (
     DEFAULT_EVIDENCE_SIZE_LIMIT_BYTES,
     EvidenceOverlay,
     EvidenceOverlayError,
@@ -51,8 +51,8 @@ def init_repo(tmp_path: Path) -> Path:
     repo.mkdir()
     git(repo, "init", "-q")
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(repo, "config", "user.name", "Witness Test")
-    git(repo, "config", "user.email", "witness@example.invalid")
+    git(repo, "config", "user.name", "DiffTrial Test")
+    git(repo, "config", "user.email", "difftrial@example.invalid")
     return repo
 
 
@@ -470,7 +470,7 @@ def test_atomic_write_failure_cleans_temporary_file(
     with prepare_worktrees(selection) as worktrees:
         with pytest.raises(EvidenceOverlayError) as error:
             apply_evidence_overlay(worktrees, "evidence.txt")
-        assert not list(worktrees.base_path.glob(".evidence.txt.witness-*"))
+        assert not list(worktrees.base_path.glob(".evidence.txt.difftrial-*"))
 
     assert error.value.code is EvidenceOverlayErrorCode.WRITE_FAILED
 

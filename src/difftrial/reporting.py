@@ -22,7 +22,7 @@ from .pytest_execution import PytestExecutionResult
 from .regression import RegressionComparison, SharedTestTransition
 
 
-EXPERIMENTAL_REPORT_SCHEMA_VERSION = "witness.report.experimental.v1"
+EXPERIMENTAL_REPORT_SCHEMA_VERSION = "difftrial.report.experimental.v1"
 _MARKDOWN_EXCERPT_LIMIT = 512
 _NOT_ESTABLISHED = (
     "complete correctness",
@@ -301,7 +301,7 @@ def _markdown_report(run: VerificationRun) -> str:
     baseline = run.evaluation.baseline
     regression = run.evaluation.regression
     lines = [
-        "# Witness verification report",
+        "# DiffTrial verification report",
         f"- Verdict: {run.evaluation.verdict.value}",
         f"- Meaning: {_markdown_value(_overall_meaning(run.evaluation.verdict))}",
         "- This is bounded transition evidence, not proof of complete correctness.",

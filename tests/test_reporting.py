@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from witness import (
+from difftrial import (
     BaselineExpectation,
     BaselineResult,
     CandidateResult,
@@ -371,7 +371,7 @@ def test_not_verified_markdown_reports_component_results_and_does_not_list_all_s
     run = report_run(candidate_mode="fail", regression_mode="introduced")
     report = render_markdown_report(run)
 
-    assert report.startswith("# Witness verification report\n")
+    assert report.startswith("# DiffTrial verification report\n")
     assert "NOT_VERIFIED" in report
     assert "CANDIDATE_FAIL" in report
     assert "REGRESSION_INTRODUCED" in report

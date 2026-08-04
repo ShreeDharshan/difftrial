@@ -2,8 +2,8 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-import witness.evaluation as evaluation_module
-from witness import (
+import difftrial.evaluation as evaluation_module
+from difftrial import (
     BaselineExpectation,
     BaselineResult,
     CandidateResult,

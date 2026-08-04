@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-import witness.orchestration as orchestration_module
-from witness import (
+import difftrial.orchestration as orchestration_module
+from difftrial import (
     BaselineExpectation,
     BaselineResult,
     CandidateResult,
@@ -66,8 +66,8 @@ def verification_project(
     repo.mkdir()
     git(repo, "init", "-q")
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(repo, "config", "user.name", "Witness Test")
-    git(repo, "config", "user.email", "witness@example.invalid")
+    git(repo, "config", "user.name", "DiffTrial Test")
+    git(repo, "config", "user.email", "difftrial@example.invalid")
 
     (repo / "app.py").write_text(
         f"def value():\n    return {base_value}\n",

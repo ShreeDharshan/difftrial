@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from witness import (
+from difftrial import (
     BaselineEvaluation,
     BaselineExpectation,
     BaselineResult,

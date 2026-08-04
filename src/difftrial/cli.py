@@ -126,7 +126,7 @@ def _positive_integer(value: str) -> int:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = _ArgumentParser(
-        prog="witness",
+        prog="difftrial",
         description="Verify one bounded base-to-candidate transition.",
         epilog=(
             "Values beginning with '-' must use an equals form, for example "
@@ -516,7 +516,7 @@ def _write_file_output(target: _OutputTarget, content: str) -> None:
                 f"{target.label} could not be encoded as UTF-8",
             ) from exc
         descriptor, temporary_path = tempfile.mkstemp(
-            prefix=f".{destination.name}.witness-",
+            prefix=f".{destination.name}.difftrial-",
             dir=str(destination.parent),
         )
         with os.fdopen(descriptor, "wb") as stream:
@@ -661,7 +661,7 @@ def _is_expected_operational_group(error: BaseExceptionGroup) -> bool:
 
 def _write_error(error: BaseException) -> None:
     diagnostic = _bounded_diagnostic(_expected_error_diagnostic(error))
-    sys.stderr.write(f"witness: {diagnostic}\n")
+    sys.stderr.write(f"difftrial: {diagnostic}\n")
     sys.stderr.flush()
 
 

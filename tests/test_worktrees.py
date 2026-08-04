@@ -5,8 +5,8 @@ import subprocess
 
 import pytest
 
-import witness.worktrees as worktree_module
-from witness import (
+import difftrial.worktrees as worktree_module
+from difftrial import (
     PreparedWorktrees,
     RevisionSelection,
     WorktreeError,
@@ -15,7 +15,7 @@ from witness import (
     prepare_worktrees,
     verify_prepared_worktrees,
 )
-from witness.git_inspection import (
+from difftrial.git_inspection import (
     DEFAULT_GIT_TIMEOUT_SECONDS,
     DEFAULT_OUTPUT_LIMIT_BYTES,
     GitCommandResult,
@@ -53,8 +53,8 @@ def init_repo(tmp_path: Path) -> Path:
     repo.mkdir()
     git(repo, "init", "-q")
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(repo, "config", "user.name", "Witness Test")
-    git(repo, "config", "user.email", "witness@example.invalid")
+    git(repo, "config", "user.name", "DiffTrial Test")
+    git(repo, "config", "user.email", "difftrial@example.invalid")
     return repo
 
 

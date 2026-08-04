@@ -636,7 +636,7 @@ def prepare_worktrees(selection: RevisionSelection) -> Iterator[PreparedWorktree
 
     repository_root = _confirm_selection_current(selection)
     try:
-        temporary_root = Path(tempfile.mkdtemp(prefix="witness-worktrees-")).resolve(
+        temporary_root = Path(tempfile.mkdtemp(prefix="difftrial-worktrees-")).resolve(
             strict=True
         )
     except (OSError, RuntimeError, ValueError) as exc:

@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import witness.cli as cli
-from witness import (
+import difftrial.cli as cli
+from difftrial import (
     EvidenceOverlayError,
     EvidenceOverlayErrorCode,
     GitErrorCode,
@@ -59,8 +59,8 @@ def verification_project(
     repo.mkdir()
     git(repo, "init", "-q")
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(repo, "config", "user.name", "Witness CLI Test")
-    git(repo, "config", "user.email", "witness-cli@example.invalid")
+    git(repo, "config", "user.name", "DiffTrial CLI Test")
+    git(repo, "config", "user.email", "difftrial-cli@example.invalid")
     (repo / "app.py").write_text("def value():\n    return 1\n", encoding="utf-8")
     tests = repo / "tests"
     tests.mkdir()
@@ -113,7 +113,7 @@ def _package_process_environment() -> dict[str, str]:
     project_root = Path(__file__).parents[1].resolve()
     source_root = project_root / "src"
     use_installed_package = (
-        environment.pop("WITNESS_TEST_INSTALLED_PACKAGE", None) == "1"
+        environment.pop("DIFFTRIAL_TEST_INSTALLED_PACKAGE", None) == "1"
     )
     if use_installed_package:
         environment.pop("PYTHONPATH", None)
@@ -132,7 +132,7 @@ def _package_process_environment() -> dict[str, str]:
 
 def _run_module(cwd: Path, arguments: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "witness", *arguments],
+        [sys.executable, "-m", "difftrial", *arguments],
         cwd=cwd,
         env=_package_process_environment(),
         stdin=subprocess.DEVNULL,
@@ -151,15 +151,15 @@ def test_package_process_environment_uses_only_explicit_installed_mode(
 ) -> None:
     source_root = str((Path(__file__).parents[1] / "src").resolve())
     monkeypatch.setenv("PYTHONPATH", "unrelated")
-    monkeypatch.delenv("WITNESS_TEST_INSTALLED_PACKAGE", raising=False)
+    monkeypatch.delenv("DIFFTRIAL_TEST_INSTALLED_PACKAGE", raising=False)
 
     source_environment = _package_process_environment()
     assert source_environment["PYTHONPATH"] == source_root
 
-    monkeypatch.setenv("WITNESS_TEST_INSTALLED_PACKAGE", "1")
+    monkeypatch.setenv("DIFFTRIAL_TEST_INSTALLED_PACKAGE", "1")
     installed_environment = _package_process_environment()
     assert "PYTHONPATH" not in installed_environment
-    assert "WITNESS_TEST_INSTALLED_PACKAGE" not in installed_environment
+    assert "DIFFTRIAL_TEST_INSTALLED_PACKAGE" not in installed_environment
 
 
 def test_python_module_process_verifies_real_transition_and_cleans_worktrees(
@@ -180,7 +180,7 @@ def test_python_module_process_verifies_real_transition_and_cleans_worktrees(
     )
 
     assert result.returncode == 0
-    assert result.stdout.startswith("# Witness verification report\n")
+    assert result.stdout.startswith("# DiffTrial verification report\n")
     assert "VERIFIED_TRANSITION" in result.stdout
     assert result.stderr == ""
     assert git(repo, "status", "--porcelain=v1", "--untracked-files=all") == ""
@@ -234,7 +234,7 @@ def test_verified_real_run_returns_zero_markdown_and_leaves_source_unchanged(
     captured = capsys.readouterr()
 
     assert captured.err == ""
-    assert captured.out.startswith("# Witness verification report\n")
+    assert captured.out.startswith("# DiffTrial verification report\n")
     assert "VERIFIED_TRANSITION" in captured.out
     assert git(repo, "status", "--porcelain=v1", "--untracked-files=all") == before
     assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
@@ -261,7 +261,7 @@ def test_completed_nonverified_runs_return_one(
 
     assert cli.main(cli_args() + extra) == 1
     captured = capsys.readouterr()
-    assert captured.out.startswith("# Witness verification report\n")
+    assert captured.out.startswith("# DiffTrial verification report\n")
     assert captured.err == ""
     assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
 
@@ -291,10 +291,10 @@ def test_json_and_markdown_file_outputs_are_deterministic_reports(
     assert captured.out == ""
     assert captured.err == ""
     assert markdown.read_text(encoding="utf-8").startswith(
-        "# Witness verification report\n"
+        "# DiffTrial verification report\n"
     )
     payload = json.loads(json_path.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == "witness.report.experimental.v1"
+    assert payload["schema_version"] == "difftrial.report.experimental.v1"
     assert payload["stability"] == "experimental"
     assert payload["overall"]["verdict"] == "VERIFIED_TRANSITION"
 
@@ -461,7 +461,7 @@ def test_invalid_output_destinations_are_rejected_before_verification(
     monkeypatch.setattr(cli, "run_verification", unexpected)
     assert cli.main(cli_args() + [f"--markdown-output={destination}"]) == 2
     assert called is False
-    assert "witness:" in capsys.readouterr().err
+    assert "difftrial:" in capsys.readouterr().err
 
 
 def test_duplicate_resolved_destinations_are_rejected_before_verification(
@@ -507,7 +507,7 @@ def test_atomic_output_overwrite_and_failure_remove_temporary_files(
     monkeypatch.setattr(cli.os, "replace", fail_replace)
     with pytest.raises(cli._CliOperationalError):
         cli._write_file_output(target, "failed\n")
-    assert tuple(tmp_path.glob(".*.witness-*")) == ()
+    assert tuple(tmp_path.glob(".*.difftrial-*")) == ()
     assert destination.read_text(encoding="utf-8") == "new\n"
 
 
@@ -525,7 +525,7 @@ def test_output_identity_changes_after_validation_are_rejected(
         cli._write_file_output(target, "new\n")
 
     assert destination.read_text(encoding="utf-8") == "replacement\n"
-    assert tuple(tmp_path.glob(".*.witness-*")) == ()
+    assert tuple(tmp_path.glob(".*.difftrial-*")) == ()
 
 
 def test_output_parent_changes_after_validation_are_rejected(
@@ -542,7 +542,7 @@ def test_output_parent_changes_after_validation_are_rejected(
         cli._write_file_output(target, "new\n")
 
     assert not destination.exists()
-    assert tuple(parent.glob(".*.witness-*")) == ()
+    assert tuple(parent.glob(".*.difftrial-*")) == ()
 
 
 def test_whitespace_only_pytest_tokens_are_usage_errors(
@@ -622,7 +622,7 @@ def test_python_module_help_is_available() -> None:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(Path(__file__).parents[1] / "src")
     result = subprocess.run(
-        [sys.executable, "-m", "witness", "--help"],
+        [sys.executable, "-m", "difftrial", "--help"],
         cwd=Path(__file__).parents[1],
         env=environment,
         stdout=subprocess.PIPE,
